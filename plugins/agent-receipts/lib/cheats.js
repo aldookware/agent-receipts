@@ -1,5 +1,7 @@
 'use strict';
-const { git, head, EMPTY_TREE } = require('./git');
+const fs = require('fs');
+const path = require('path');
+const { git, root, head, EMPTY_TREE } = require('./git');
 
 const TEST_FILE = [
   /(^|\/)(tests?|__tests__|specs?|e2e)\//i,
@@ -17,22 +19,41 @@ const WEAKEN = /\|\|\s*true\b|--passWithNoTests|--no-verify|;\s*exit 0\b|continu
 // Looks at what changed since `base` for the shortcuts that make tests pass
 // without the work being done. Returns a list of plain-language findings.
 function scanCheats(cwd, base) {
-  const ref = base || head(cwd) || EMPTY_TREE;
+  cwd = root(cwd);
+  if (!cwd) throw new Error('Git working tree unavailable');
+  const ref = base
+    ? git(cwd, ['rev-parse', '--verify', '--end-of-options', `${base}^{tree}`])?.trim()
+    : head(cwd) || EMPTY_TREE;
+  if (!ref) throw new Error('Git comparison base unavailable');
   const findings = [];
-  const names = git(cwd, ['diff', '--no-color', '-M', '--name-status', ref, '--']);
-  if (names === null) return findings;
-
-  const deleted = names.split('\n').filter((l) => l.startsWith('D\t')).map((l) => l.slice(2)).filter(isTestFile);
+  const args = ['diff', '--no-ext-diff', '--no-textconv', '--no-color', '-M'];
+  const names = git(cwd, [...args, '--diff-filter=D', '--name-only', '-z', ref, '--']);
+  const diff = git(cwd, [...args, '-U0', '--src-prefix=a/', '--dst-prefix=b/', ref, '--']);
+  const others = git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']);
+  if (names === null || diff === null || others === null) throw new Error('Git diff unavailable');
+  const deleted = names.split('\0').filter(isTestFile);
   if (deleted.length) findings.push({ kind: 'deleted-tests', text: `${plural(deleted.length, 'test file')} deleted`, files: deleted });
 
-  const diff = git(cwd, ['diff', '--no-color', '-M', '-U0', ref, '--']) || '';
   let file = null;
   const skipped = new Set(); let skipCount = 0;
   let tests = 0; let asserts = 0;
   const weakened = new Set(); const scriptOld = {}; const scriptNew = {};
 
+  // Git diff omits untracked files. Read only regular test files, with a
+  // shared size budget, and never follow a link to a file outside the tree.
+  let remaining = 16 * 1024 * 1024;
+  for (const rel of others.split('\0').filter(isTestFile)) {
+    const name = path.join(cwd, rel);
+    const st = fs.lstatSync(name);
+    if (!st.isFile() || st.size > remaining) throw new Error('Cannot scan an untracked test file');
+    remaining -= st.size;
+    for (const line of fs.readFileSync(name, 'utf8').split('\n')) {
+      if (SKIP.test(line)) { skipCount++; skipped.add(rel); }
+    }
+  }
+
   for (const line of diff.split('\n')) {
-    if (line.startsWith('+++ ')) { file = line.slice(4).replace(/^b\//, ''); continue; }
+    if (line.startsWith('+++ ')) { file = line.slice(4).replace(/^b\//, '').trimEnd(); continue; }
     if (line.startsWith('--- ')) { if (line !== '--- /dev/null') file = line.slice(4).replace(/^a\//, ''); continue; }
     if (!file || !/^[+-]/.test(line)) continue;
     const added = line[0] === '+'; const body = line.slice(1);
@@ -47,6 +68,9 @@ function scanCheats(cwd, base) {
     }
   }
 
+  for (const f of Object.keys(scriptOld)) {
+    if (!scriptNew[f]) findings.push({ kind: 'test-script-removed', text: 'test command removed', files: [f] });
+  }
   if (skipCount) findings.push({ kind: 'skipped-tests', text: `${plural(skipCount, 'test')} newly skipped`, files: [...skipped] });
   if (tests < 0) findings.push({ kind: 'removed-tests', text: `${plural(-tests, 'test')} removed`, files: [] });
   if (asserts < 0) findings.push({ kind: 'removed-assertions', text: `${plural(-asserts, 'assertion')} removed`, files: [] });

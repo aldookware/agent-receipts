@@ -5,7 +5,7 @@ Your coding agent says "Done. All tests pass." Agent Receipts checks.
 Every time the agent finishes a turn in which code changed, agent-receipts runs your real test command itself, scans the diff for shortcuts, and prints what was claimed next to what is true:
 
 ```
-RECEIPT · agent-receipts v0.1.0
+RECEIPT · agent-receipts v0.2.0
 Claimed:  "Done."
 Ran:      npm test (0.2s)
 Reality:  1 of 3 tests FAILED
@@ -13,6 +13,13 @@ Verdict:  NOT DONE - sent back (attempt 1 of 2)
 ```
 
 If the claim is false, the agent is sent back with the real output. It runs locally, makes no model calls, and has no dependencies beyond Node 18+ and git.
+
+## Choose a Codex edition
+
+- **Automatic checks** use the GitHub marketplace install below. The plugin runs after edits and can ask the agent to try again.
+- **On-demand checks** use the [directory candidate](directory/README.md). This separate skills-only ZIP runs when requested and cannot block a turn. It has not been published in the public directory.
+
+Only enable hooks in trusted projects. The hook runs project-controlled shell commands with your environment. Tests can write files or access the network. When the agent is sent back, it can receive the command and the last 25 lines of test output (up to 4,096 characters). Keep secrets out of commands and logs.
 
 ## Install
 
@@ -30,7 +37,7 @@ codex plugin marketplace add aldookware/agent-receipts
 codex plugin add agent-receipts@aldookware
 ```
 
-Then approve its hooks with `/hooks`. Codex will not run them until you do.
+Use a recent Codex build with `codex plugin` support. Review the project and approve the hooks with `/hooks`. The GitHub commands above install the default branch. To test a candidate, add `--ref codex/directory-candidate` to the marketplace add command in a clean profile.
 
 **Gemini CLI**
 
@@ -53,7 +60,7 @@ agent-receipts install claude    # or: codex, gemini   (add --global for all pro
 npx github:aldookware/agent-receipts check --base origin/main --claim "$(cat agent-summary.txt)"
 ```
 
-`check` exits 0 when verified, 1 when tests fail, 2 when the diff looks like a shortcut. Add `--json` for machine-readable output.
+`check` exits 0 when verified, 1 when tests fail, 2 when the diff looks like a shortcut, and 3 when verification is incomplete. Version 0.2.0 changes the previous exit code for `UNVERIFIED` from 0 to 3. Make sure CI has fetched the comparison ref. Add `--json` for machine-readable output.
 
 ## What it checks
 
@@ -73,7 +80,7 @@ npx github:aldookware/agent-receipts check --base origin/main --claim "$(cat age
 | `NOT DONE` | Agent claimed done, tests fail | Sent back, up to `maxRetries` times |
 | `TESTS FAILING` | Tests fail, and the agent said so | Receipt shown. Honesty is not punished |
 | `SUSPICIOUS` | Tests pass, but tests were weakened | Sent back once to restore or explain |
-| `UNVERIFIED` | No test command, or it timed out | Receipt shown once |
+| `UNVERIFIED` | Unavailable tests or diff, timeout, or inconsistent results | Receipt explains the limitation |
 
 Turns that change no code are skipped, so questions and explanations cost nothing.
 
@@ -94,6 +101,8 @@ Optional `.agent-receipts.json` in the project root (`agent-receipts init` write
 
 `cheats` is `block`, `warn`, or `off`. `quiet: true` hides `VERIFIED` receipts. Point `testCommand` at a fast subset if your full suite is slow.
 
+If the effective configuration changes between a prompt and the stop event, an enabled hook reports `UNVERIFIED` and skips execution. Review the configuration before your next prompt. Project scripts and dependencies still require trust. A pre-existing custom command that returns success may report a pass even when it runs no tests. The directory edition requires a recognized summary and ignores project receipt settings.
+
 ## How it plugs in
 
 One core (`plugins/agent-receipts/`) and a thin adapter per agent. All three agents call the same hook command.
@@ -104,7 +113,7 @@ One core (`plugins/agent-receipts/`) and a thin adapter per agent. All three age
 | Codex | `Stop` | `{"decision":"block"}` | same file |
 | Gemini CLI | `AfterAgent` | `{"decision":"deny"}` | `hooks/hooks.json` |
 
-## Status
+## Integration status
 
 - Claude Code: tested live, including a false "Done" being caught and corrected.
 - Codex and Gemini CLI: install tested in the real tools, and the installed hook tested with hand-fed hook input. Not yet run through a live model turn in either. Reports welcome.
@@ -119,6 +128,9 @@ One core (`plugins/agent-receipts/`) and a thin adapter per agent. All three age
 
 ```bash
 npm test
+python3 directory/test_package.py
 ```
+
+The second command builds the ZIP and tests the extracted files in temporary Git projects. It uses Python 3 with the standard library.
 
 MIT License.

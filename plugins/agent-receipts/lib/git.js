@@ -24,16 +24,17 @@ function head(cwd) {
 // A hash of everything that makes up the current state of the code:
 // the commit, tracked changes, and untracked files. Null outside a git repo.
 function fingerprint(cwd) {
-  if (!root(cwd)) return null;
+  cwd = root(cwd);
+  if (!cwd) return null;
   const h = crypto.createHash('sha1');
   const base = head(cwd);
   h.update(String(base));
-  h.update(git(cwd, ['diff', '--no-color', base || EMPTY_TREE, '--']) || '');
+  h.update(git(cwd, ['diff', '--no-ext-diff', '--no-textconv', '--no-color', base || EMPTY_TREE, '--']) || '');
   const untracked = git(cwd, ['ls-files', '--others', '--exclude-standard', '-z']) || '';
   for (const rel of untracked.split('\0').filter(Boolean).slice(0, 5000)) {
     h.update(rel);
     try {
-      const st = fs.statSync(path.join(root(cwd), rel));
+      const st = fs.statSync(path.join(cwd, rel));
       h.update(`${st.size}:${st.mtimeMs}`);
     } catch { /* file vanished */ }
   }

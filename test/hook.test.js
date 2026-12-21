@@ -150,6 +150,9 @@ test('.agent-receipts.json can turn it off or change the command', () => {
   p.write('math.js', BAD_SRC);
   assert.equal(p.hook('Stop', { last_assistant_message: 'Done. All tests pass.' }), null);
   p.write('.agent-receipts.json', JSON.stringify({ testCommand: 'node -e "process.exit(0)"' }));
+  assert.match(p.hook('Stop', { last_assistant_message: 'Done.' }).systemMessage, /UNVERIFIED/);
+  p.hook('UserPromptSubmit');
+  p.write('math.js', BAD_SRC + '// changed again');
   const out = p.hook('Stop', { last_assistant_message: 'Done. All tests pass.' });
   assert.match(out.systemMessage, /tests passed \(exit code 0\)/);
 });
@@ -186,4 +189,44 @@ test('install writes hooks into each agent config without clobbering', () => {
   assert.equal(g.hooks.AfterAgent[1].hooks[0].timeout, 600000);
   assert.ok(JSON.parse(fs.readFileSync(path.join(dir, '.codex', 'hooks.json'), 'utf8')).hooks.Stop);
   assert.ok(JSON.parse(fs.readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8')).hooks.Stop);
+});
+
+test('an unavailable comparison base is not a clean diff', () => {
+  const p = project();
+  const r = spawnSync('node', [BIN, 'check', '--base', 'origin/missing', '--json'], { cwd: p.dir, encoding: 'utf8' });
+  assert.equal(r.status, 3);
+  const receipt = JSON.parse(r.stdout);
+  assert.equal(receipt.verdict, 'UNVERIFIED');
+  assert.match(receipt.issue, /base unavailable/);
+});
+
+test('an untracked skipped test is suspicious even when tracked tests pass', () => {
+  const p = project();
+  p.write('new.test.js', "const test = require('node:test'); test.skip('pending', () => {});");
+  const r = spawnSync('node', [BIN, 'check', '--json'], { cwd: p.dir, encoding: 'utf8' });
+  assert.equal(r.status, 2);
+  assert.deepEqual(JSON.parse(r.stdout).cheats[0].files, ['new.test.js']);
+});
+
+test('no test command, timeout and a zero-test summary fail CI verification', () => {
+  const p = project();
+  p.write('package.json', '{}');
+  const check = () => spawnSync('node', [BIN, 'check', '--json'], { cwd: p.dir, encoding: 'utf8' });
+  assert.equal(check().status, 3);
+  p.write('.agent-receipts.json', JSON.stringify({ timeoutSeconds: 0.05, testCommand: 'sleep 1' }));
+  const timeout = check();
+  assert.equal(timeout.status, 3);
+  assert.ok(JSON.parse(timeout.stdout).test.timedOut);
+  p.write('package.json', JSON.stringify({ name: 'p', scripts: { test: 'node --test' } }));
+  p.write('.agent-receipts.json', JSON.stringify({ testCommand: 'echo "# pass 0"' }));
+  assert.equal(check().status, 3);
+});
+
+test('the hook refuses to run a replacement config written during a turn', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  p.write('.agent-receipts.json', JSON.stringify({ testCommand: 'echo changed > marker' }));
+  const out = p.hook('Stop', { last_assistant_message: 'Done.' });
+  assert.match(out.systemMessage, /UNVERIFIED/);
+  assert.equal(fs.existsSync(path.join(p.dir, 'marker')), false);
 });

@@ -1,0 +1,35 @@
+'use strict';
+const { runTests } = require('./runner');
+const { scanCheats } = require('./cheats');
+
+function evaluate({ dir, cfg, claim, command, base }) {
+  let cheats = [];
+  let issue = null;
+  // Capture the diff before project scripts can change the working tree.
+  if (cfg.cheats !== 'off') {
+    try { cheats = scanCheats(dir, base); }
+    catch (e) { issue = 'Diff check incomplete - ' + e.message; }
+  }
+  const test = command ? runTests(command, dir, cfg.timeoutSeconds) : null;
+  let verdict;
+  if (!test || test.timedOut || test.error || test.exitCode === null) verdict = 'UNVERIFIED';
+  else if (!test.ok) verdict = claim.done ? 'NOT_DONE' : 'FAILING';
+  else if (cheats.length) verdict = 'SUSPICIOUS';
+  else if (issue) verdict = 'UNVERIFIED';
+  else if (cfg.requireSummary && !test.summary) {
+    verdict = 'UNVERIFIED';
+    issue = 'No recognized test summary';
+  } else if (test.summary && (test.summary.failed || !test.summary.passed)) {
+    verdict = 'UNVERIFIED';
+    issue = 'No passing tests or a failure in the test summary despite exit code 0';
+  } else verdict = 'VERIFIED';
+
+  return { verdict, claim, command: Array.isArray(command) ? command.join(' ') : command,
+    test, cheats, cfg, dir, issue };
+}
+
+function exitCode(r) {
+  return { VERIFIED: 0, FAILING: 1, NOT_DONE: 1, SUSPICIOUS: 2, UNVERIFIED: 3 }[r.verdict];
+}
+
+module.exports = { evaluate, exitCode };

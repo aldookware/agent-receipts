@@ -3,8 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 const { detectTestCommand } = require('./detect');
-const { runTests } = require('./runner');
-const { scanCheats } = require('./cheats');
+const { evaluate } = require('./evaluate');
 const { analyzeClaim } = require('./claim');
 const gitx = require('./git');
 
@@ -19,21 +18,12 @@ function projectDir(cwd) {
 }
 
 // The whole product in one function: compare what was claimed with what is true.
-function runCheck({ cwd, claimText, base }) {
-  const dir = projectDir(cwd);
-  const cfg = config.load(dir);
+function runCheck({ cwd, claimText, base, cfg }) {
+  const dir = cfg ? cwd : projectDir(cwd);
+  cfg = cfg || config.load(dir);
   const claim = analyzeClaim(claimText);
   const command = cfg.testCommand || detectTestCommand(dir);
-  const test = command ? runTests(command, dir, cfg.timeoutSeconds) : null;
-  const cheats = cfg.cheats === 'off' ? [] : scanCheats(dir, base);
-
-  let verdict;
-  if (!test || test.timedOut || test.error) verdict = 'UNVERIFIED';
-  else if (!test.ok) verdict = claim.done ? 'NOT_DONE' : 'FAILING';
-  else if (cheats.length) verdict = 'SUSPICIOUS';
-  else verdict = 'VERIFIED';
-
-  return { verdict, claim, command, test, cheats, cfg, dir };
+  return evaluate({ dir, cfg, claim, command, base });
 }
 
 module.exports = { runCheck, projectDir };
