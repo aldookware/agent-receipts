@@ -1,0 +1,12 @@
+{
+  "name": "aldookware",
+  "interface": { "displayName": "Receipts" },
+  "plugins": [
+    {
+      "name": "receipts",
+      "source": { "source": "local", "path": "./plugins/receipts" },
+      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "category": "Productivity"
+    }
+  ]
+}

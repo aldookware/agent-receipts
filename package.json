@@ -1,0 +1,12 @@
+{
+  "name": "receipts",
+  "version": "0.1.0",
+  "description": "Catches coding agents that say \"done\" when the tests say otherwise. Works with Claude Code, Codex, Gemini CLI, and CI.",
+  "license": "MIT",
+  "author": "Aldo Okware",
+  "bin": { "receipts": "plugins/receipts/bin/receipts.js" },
+  "files": ["plugins/receipts"],
+  "scripts": { "test": "node --test test/unit.test.js test/hook.test.js" },
+  "engines": { "node": ">=18" },
+  "keywords": ["claude-code", "codex", "gemini-cli", "ai-agents", "hooks", "testing", "verification"]
+}

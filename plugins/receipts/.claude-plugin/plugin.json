@@ -1,0 +1,8 @@
+{
+  "name": "receipts",
+  "version": "0.1.0",
+  "description": "Runs your tests independently every time the agent says it is done, and prints a receipt of what was claimed versus what is true.",
+  "author": { "name": "Aldo Okware" },
+  "license": "MIT",
+  "keywords": ["testing", "verification", "hooks"]
+}

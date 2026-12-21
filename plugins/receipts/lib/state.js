@@ -1,0 +1,20 @@
+'use strict';
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+function dir() {
+  return process.env.RECEIPTS_STATE_DIR || process.env.CLAUDE_PLUGIN_DATA || process.env.PLUGIN_DATA ||
+    path.join(os.tmpdir(), 'receipts-state');
+}
+const file = (id) => path.join(dir(), `${String(id || 'default').replace(/[^\w.-]/g, '_')}.json`);
+
+function read(id) {
+  try { return JSON.parse(fs.readFileSync(file(id), 'utf8')); } catch { return null; }
+}
+function write(id, state) {
+  fs.mkdirSync(dir(), { recursive: true });
+  fs.writeFileSync(file(id), JSON.stringify(state));
+}
+
+module.exports = { read, write };

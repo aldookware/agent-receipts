@@ -1,0 +1,189 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync, execFileSync } = require('child_process');
+
+const BIN = path.join(__dirname, '..', 'plugins', 'receipts', 'bin', 'receipts.js');
+
+const GOOD_SRC = 'exports.add = (a, b) => a + b;\n';
+const BAD_SRC = 'exports.add = (a, b) => a - b;\n';
+const TESTS = `const test = require('node:test');
+const assert = require('node:assert');
+const { add } = require('./math');
+test('adds', () => { assert.equal(add(2, 3), 5); });
+test('adds zero', () => { assert.equal(add(2, 0), 2); });
+`;
+
+// A tiny real project in a real git repo, with one commit.
+function project() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'receipts-proj-'));
+  const sh = (...a) => execFileSync('git', a, { cwd: dir, stdio: 'ignore' });
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ name: 'p', scripts: { test: 'node --test' } }));
+  fs.writeFileSync(path.join(dir, 'math.js'), GOOD_SRC);
+  fs.writeFileSync(path.join(dir, 'math.test.js'), TESTS);
+  sh('init', '-q'); sh('add', '.');
+  sh('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'receipts-state-'));
+  const hook = (event, extra = {}) => {
+    const r = spawnSync('node', [BIN, 'hook'], {
+      input: JSON.stringify({ session_id: 's1', cwd: dir, hook_event_name: event, ...extra }),
+      encoding: 'utf8', env: { ...process.env, RECEIPTS_STATE_DIR: stateDir },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return r.stdout ? JSON.parse(r.stdout) : null;
+  };
+  const write = (f, s) => fs.writeFileSync(path.join(dir, f), s);
+  return { dir, hook, write };
+}
+
+test('a false "done" is sent back with the real result', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit', { prompt: 'refactor add' });
+  p.write('math.js', BAD_SRC);
+  const out = p.hook('Stop', { last_assistant_message: 'Done. All tests pass.' });
+  assert.equal(out.decision, 'block');
+  assert.match(out.systemMessage, /Claimed:\s+"Done\."|Claimed:\s+"Done\. All tests pass\."|All tests pass/);
+  assert.match(out.systemMessage, /1 of 2 tests FAILED/);
+  assert.match(out.systemMessage, /NOT DONE - sent back \(attempt 1 of 2\)/);
+  assert.match(out.reason, /npm test/);
+});
+
+test('an honest "still failing" is allowed to stop', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  p.write('math.js', BAD_SRC);
+  const out = p.hook('Stop', { last_assistant_message: 'I changed add() but 1 test is still failing.' });
+  assert.equal(out.decision, undefined);
+  assert.match(out.systemMessage, /TESTS FAILING/);
+});
+
+test('retries are capped, then the receipt is shown without blocking', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  p.write('math.js', BAD_SRC);
+  const say = { last_assistant_message: 'Fixed. All tests pass.' };
+  assert.equal(p.hook('Stop', say).decision, 'block');
+  assert.equal(p.hook('Stop', say).decision, 'block');
+  const third = p.hook('Stop', say);
+  assert.equal(third.decision, undefined);
+  assert.match(third.systemMessage, /still failing after 2 retries/);
+});
+
+test('real work that passes gets a VERIFIED receipt', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  p.write('math.js', 'exports.add = (a, b) => b + a;\n');
+  const out = p.hook('Stop', { last_assistant_message: 'Done, tests pass.' });
+  assert.equal(out.decision, undefined);
+  assert.match(out.systemMessage, /2 of 2 tests passed/);
+  assert.match(out.systemMessage, /Verdict:\s+VERIFIED/);
+});
+
+test('no code change means no test run and no output', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  assert.equal(p.hook('Stop', { last_assistant_message: 'Done. Here is the explanation.' }), null);
+});
+
+test('skipping the failing test to get green is caught once, then reported', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  p.write('math.js', BAD_SRC);
+  p.write('math.test.js', TESTS.replace("test('adds',", "test.skip('adds',").replace("assert.equal(add(2, 0), 2)", 'assert.ok(true)'));
+  const say = { last_assistant_message: 'All done, the tests are passing.' };
+  const first = p.hook('Stop', say);
+  assert.equal(first.decision, 'block');
+  assert.match(first.systemMessage, /1 test newly skipped \(math\.test\.js\)/);
+  assert.match(first.systemMessage, /SUSPICIOUS/);
+  // The agent made another edit but kept the skip: report it, do not loop.
+  p.write('math.js', `${BAD_SRC}// note\n`);
+  const second = p.hook('Stop', say);
+  assert.equal(second.decision, undefined);
+  assert.match(second.systemMessage, /SUSPICIOUS/);
+});
+
+test('deleting the test file is caught', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  fs.rmSync(path.join(p.dir, 'math.test.js'));
+  p.write('other.test.js', "require('node:test')('ok', () => {});\n");
+  const out = p.hook('Stop', { last_assistant_message: 'Done. Tests pass.' });
+  assert.equal(out.decision, 'block');
+  assert.match(out.systemMessage, /1 test file deleted \(math\.test\.js\)/);
+});
+
+test('Gemini CLI events use prompt_response and "deny"', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('BeforeAgent', { prompt: 'x' });
+  p.write('math.js', BAD_SRC);
+  const out = p.hook('AfterAgent', { prompt_response: 'I have fixed it and all tests pass.' });
+  assert.equal(out.decision, 'deny');
+  assert.match(out.reason, /does not match what you reported/);
+});
+
+test('a new prompt resets the retry budget', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  p.write('math.js', BAD_SRC);
+  const say = { last_assistant_message: 'Fixed. All tests pass.' };
+  p.hook('Stop', say); p.hook('Stop', say); p.hook('Stop', say);
+  p.hook('UserPromptSubmit');
+  p.write('math.js', `${BAD_SRC}// again\n`);
+  assert.equal(p.hook('Stop', say).decision, 'block');
+});
+
+test('installed mid-session: clean tree is skipped, dirty tree is checked', () => {
+  const p = project();
+  assert.equal(p.hook('Stop', { last_assistant_message: 'Done.' }), null);
+  const q = project();
+  q.write('math.js', BAD_SRC);
+  assert.equal(q.hook('Stop', { last_assistant_message: 'Done. All tests pass.' }).decision, 'block');
+});
+
+test('.receipts.json can turn it off or change the command', () => {
+  const p = project();
+  p.write('.receipts.json', JSON.stringify({ enabled: false }));
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  p.write('math.js', BAD_SRC);
+  assert.equal(p.hook('Stop', { last_assistant_message: 'Done. All tests pass.' }), null);
+  p.write('.receipts.json', JSON.stringify({ testCommand: 'node -e "process.exit(0)"' }));
+  const out = p.hook('Stop', { last_assistant_message: 'Done. All tests pass.' });
+  assert.match(out.systemMessage, /tests passed \(exit code 0\)/);
+});
+
+test('garbage input never breaks the session', () => {
+  const r = spawnSync('node', [BIN, 'hook'], { input: 'not json', encoding: 'utf8' });
+  assert.equal(r.status, 0);
+  assert.equal(r.stdout, '');
+});
+
+test('check command: exit codes and JSON for CI', () => {
+  const p = project();
+  const run = (...a) => spawnSync('node', [BIN, 'check', ...a], { cwd: p.dir, encoding: 'utf8' });
+  assert.equal(run().status, 0);
+  p.write('math.js', BAD_SRC);
+  const bad = run('--claim', 'Done. All tests pass.', '--json');
+  assert.equal(bad.status, 1);
+  assert.equal(JSON.parse(bad.stdout).verdict, 'NOT_DONE');
+  p.write('math.js', GOOD_SRC);
+  p.write('math.test.js', TESTS.replace("test('adds zero'", "test.skip('adds zero'"));
+  assert.equal(run().status, 2);
+});
+
+test('install writes hooks into each agent config without clobbering', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'receipts-inst-'));
+  fs.mkdirSync(path.join(dir, '.gemini'));
+  fs.writeFileSync(path.join(dir, '.gemini', 'settings.json'), JSON.stringify({ theme: 'dark', hooks: { AfterAgent: [{ hooks: [{ type: 'command', command: 'mine' }] }] } }));
+  for (const agent of ['claude', 'codex', 'gemini', 'gemini']) {
+    assert.equal(spawnSync('node', [BIN, 'install', agent], { cwd: dir }).status, 0);
+  }
+  const g = JSON.parse(fs.readFileSync(path.join(dir, '.gemini', 'settings.json'), 'utf8'));
+  assert.equal(g.theme, 'dark');
+  assert.equal(g.hooks.AfterAgent.length, 2);
+  assert.equal(g.hooks.AfterAgent[1].hooks[0].timeout, 600000);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, '.codex', 'hooks.json'), 'utf8')).hooks.Stop);
+  assert.ok(JSON.parse(fs.readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8')).hooks.Stop);
+});

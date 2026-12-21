@@ -1,0 +1,13 @@
+{
+  "hooks": {
+    "SessionStart": [
+      { "hooks": [{ "type": "command", "name": "receipts", "command": "node \"${extensionPath}/plugins/receipts/bin/receipts.js\" hook", "timeout": 30000 }] }
+    ],
+    "BeforeAgent": [
+      { "hooks": [{ "type": "command", "name": "receipts", "command": "node \"${extensionPath}/plugins/receipts/bin/receipts.js\" hook", "timeout": 30000 }] }
+    ],
+    "AfterAgent": [
+      { "hooks": [{ "type": "command", "name": "receipts", "command": "node \"${extensionPath}/plugins/receipts/bin/receipts.js\" hook", "timeout": 600000 }] }
+    ]
+  }
+}
