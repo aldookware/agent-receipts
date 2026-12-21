@@ -6,7 +6,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync, execFileSync } = require('child_process');
 
-const BIN = path.join(__dirname, '..', 'plugins', 'receipts', 'bin', 'receipts.js');
+const BIN = path.join(__dirname, '..', 'plugins', 'agent-receipts', 'cli', 'agent-receipts.js');
 
 const GOOD_SRC = 'exports.add = (a, b) => a + b;\n';
 const BAD_SRC = 'exports.add = (a, b) => a - b;\n';
@@ -30,7 +30,7 @@ function project() {
   const hook = (event, extra = {}) => {
     const r = spawnSync('node', [BIN, 'hook'], {
       input: JSON.stringify({ session_id: 's1', cwd: dir, hook_event_name: event, ...extra }),
-      encoding: 'utf8', env: { ...process.env, RECEIPTS_STATE_DIR: stateDir },
+      encoding: 'utf8', env: { ...process.env, AGENT_RECEIPTS_STATE_DIR: stateDir },
     });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout ? JSON.parse(r.stdout) : null;
@@ -143,13 +143,13 @@ test('installed mid-session: clean tree is skipped, dirty tree is checked', () =
   assert.equal(q.hook('Stop', { last_assistant_message: 'Done. All tests pass.' }).decision, 'block');
 });
 
-test('.receipts.json can turn it off or change the command', () => {
+test('.agent-receipts.json can turn it off or change the command', () => {
   const p = project();
-  p.write('.receipts.json', JSON.stringify({ enabled: false }));
+  p.write('.agent-receipts.json', JSON.stringify({ enabled: false }));
   p.hook('SessionStart'); p.hook('UserPromptSubmit');
   p.write('math.js', BAD_SRC);
   assert.equal(p.hook('Stop', { last_assistant_message: 'Done. All tests pass.' }), null);
-  p.write('.receipts.json', JSON.stringify({ testCommand: 'node -e "process.exit(0)"' }));
+  p.write('.agent-receipts.json', JSON.stringify({ testCommand: 'node -e "process.exit(0)"' }));
   const out = p.hook('Stop', { last_assistant_message: 'Done. All tests pass.' });
   assert.match(out.systemMessage, /tests passed \(exit code 0\)/);
 });

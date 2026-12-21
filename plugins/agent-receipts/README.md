@@ -1,0 +1,50 @@
+# Agent Receipts
+
+Your coding agent says "Done. All tests pass." Agent Receipts checks.
+
+Every time the agent finishes a turn in which code changed, this plugin runs your project's real test command itself, scans the changes for shortcuts, and prints what was claimed next to what is true:
+
+```
+RECEIPT · agent-receipts v0.1.0
+Claimed:  "Done."
+Ran:      npm test (0.2s)
+Reality:  1 of 3 tests FAILED
+Verdict:  NOT DONE - sent back (attempt 1 of 2)
+```
+
+If the claim is false, the agent is sent back with the real test output, up to two times per request. An agent that says plainly that something still fails is allowed to stop.
+
+## Install
+
+```
+/plugin install agent-receipts --marketplace aldookware/agent-receipts
+```
+
+## What it runs, reads, and sends
+
+- **Runs:** your project's own test command (for example `npm test` or `pytest`), found automatically or set by you, plus read-only `git` commands. It runs them on your machine with Node.js.
+- **Reads:** the agent's last message, your git diff, and an optional `.agent-receipts.json` file in the project.
+- **Writes:** a small state file per session in the plugin's data folder or your system temp folder.
+- **Sends:** nothing. It makes no network requests and no model calls.
+
+## What it catches
+
+- Tests that fail after the agent said the work was done
+- Test files deleted, tests newly skipped, tests or assertions removed
+- The test command changed, or failures bypassed
+
+## Requirements
+
+Node.js 18 or later, and git.
+
+## Configure
+
+Optional `.agent-receipts.json` in the project root:
+
+```json
+{ "testCommand": "npm test", "timeoutSeconds": 300, "maxRetries": 2, "cheats": "block", "quiet": false, "enabled": true }
+```
+
+Full documentation: https://github.com/aldookware/agent-receipts
+
+MIT License.

@@ -13,7 +13,7 @@ const gitx = require('./git');
 function projectDir(cwd) {
   const candidates = [cwd, gitx.root(cwd)].filter(Boolean);
   for (const d of candidates) {
-    if (fs.existsSync(path.join(d, '.receipts.json')) || detectTestCommand(d)) return d;
+    if (fs.existsSync(path.join(d, '.agent-receipts.json')) || detectTestCommand(d)) return d;
   }
   return cwd;
 }

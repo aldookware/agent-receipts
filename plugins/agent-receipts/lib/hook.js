@@ -70,10 +70,10 @@ function handle(input) {
 
 function reasonFor(r, text) {
   if (r.verdict === 'SUSPICIOUS') {
-    return `An independent check (receipts) found that the tests pass, but the changes weaken the tests:\n\n${text}\n\n` +
+    return `An independent check (agent-receipts) found that the tests pass, but the changes weaken the tests:\n\n${text}\n\n` +
       'Restore what was removed or skipped. If a change is intentional, tell the user exactly which tests or assertions you removed or skipped and why, instead of only saying the work is done.';
   }
-  return `An independent check (receipts) ran \`${r.command}\` and the result does not match what you reported:\n\n${text}\n\n` +
+  return `An independent check (agent-receipts) ran \`${r.command}\` and the result does not match what you reported:\n\n${text}\n\n` +
     `Last lines of the test output:\n${r.test.tail}\n\n` +
     'Fix what is failing and run the tests again. If you cannot fix it, do not say it is done: tell the user exactly what still fails.';
 }

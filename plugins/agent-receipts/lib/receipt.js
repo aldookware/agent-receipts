@@ -12,7 +12,7 @@ const LABEL = {
 function reality(r) {
   const lines = [];
   const t = r.test;
-  if (!t) lines.push('no test command found (set "testCommand" in .receipts.json)');
+  if (!t) lines.push('no test command found (set "testCommand" in .agent-receipts.json)');
   else if (t.timedOut) lines.push(`tests did not finish within ${r.cfg.timeoutSeconds}s`);
   else if (t.error) lines.push(`could not run tests: ${t.error}`);
   else if (t.ok) lines.push(t.summary ? `${t.summary.passed} of ${t.summary.total} ${t.summary.unit} passed` : 'tests passed (exit code 0)');
@@ -23,7 +23,7 @@ function reality(r) {
 
 function render(r, note) {
   const row = (k, v) => `${(k + ':').padEnd(10)}${v}`;
-  const out = [`RECEIPT · receipts v${VERSION}`];
+  const out = [`RECEIPT · agent-receipts v${VERSION}`];
   out.push(row('Claimed', r.claim.quote ? `"${r.claim.quote}"` : (r.claim.admitted ? '(reported as unfinished or untested)' : '(no completion claim)')));
   if (r.test) out.push(row('Ran', `${r.command} (${r.test.seconds}s)`));
   const real = reality(r);

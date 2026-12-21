@@ -1,11 +1,11 @@
-# receipts
+# agent-receipts
 
-Your coding agent says "Done. All tests pass." Receipts checks.
+Your coding agent says "Done. All tests pass." Agent Receipts checks.
 
-Every time the agent finishes a turn in which code changed, receipts runs your real test command itself, scans the diff for shortcuts, and prints what was claimed next to what is true:
+Every time the agent finishes a turn in which code changed, agent-receipts runs your real test command itself, scans the diff for shortcuts, and prints what was claimed next to what is true:
 
 ```
-RECEIPT · receipts v0.1.0
+RECEIPT · agent-receipts v0.1.0
 Claimed:  "Done."
 Ran:      npm test (0.2s)
 Reality:  1 of 3 tests FAILED
@@ -19,35 +19,38 @@ If the claim is false, the agent is sent back with the real output. It runs loca
 **Claude Code**
 
 ```bash
-claude plugin marketplace add aldookware/receipts
-claude plugin install receipts@aldookware
+claude plugin marketplace add aldookware/agent-receipts
+claude plugin install agent-receipts@aldookware
 ```
 
 **Codex**
 
 ```bash
-codex plugin marketplace add aldookware/receipts
+codex plugin marketplace add aldookware/agent-receipts
+codex plugin add agent-receipts@aldookware
 ```
 
-Then enable the `receipts` plugin and approve its hooks with `/hooks`.
+Then approve its hooks with `/hooks`. Codex will not run them until you do.
 
 **Gemini CLI**
 
 ```bash
-gemini extensions install https://github.com/aldookware/receipts
+gemini extensions install https://github.com/aldookware/agent-receipts
 ```
+
+Gemini asks you to trust the folder you run this from.
 
 **Any of the three, without a plugin system**
 
 ```bash
-npm install -g github:aldookware/receipts
-receipts install claude    # or: codex, gemini   (add --global for all projects)
+npm install -g github:aldookware/agent-receipts
+agent-receipts install claude    # or: codex, gemini   (add --global for all projects)
 ```
 
 **CI or any other agent**
 
 ```bash
-npx github:aldookware/receipts check --base origin/main --claim "$(cat agent-summary.txt)"
+npx github:aldookware/agent-receipts check --base origin/main --claim "$(cat agent-summary.txt)"
 ```
 
 `check` exits 0 when verified, 1 when tests fail, 2 when the diff looks like a shortcut. Add `--json` for machine-readable output.
@@ -76,7 +79,7 @@ Turns that change no code are skipped, so questions and explanations cost nothin
 
 ## Configure
 
-Optional `.receipts.json` in the project root (`receipts init` writes one):
+Optional `.agent-receipts.json` in the project root (`agent-receipts init` writes one):
 
 ```json
 {
@@ -93,18 +96,18 @@ Optional `.receipts.json` in the project root (`receipts init` writes one):
 
 ## How it plugs in
 
-One core (`plugins/receipts/`) and a thin adapter per agent. All three agents call the same `receipts hook` command.
+One core (`plugins/agent-receipts/`) and a thin adapter per agent. All three agents call the same hook command.
 
 | Agent | End-of-turn event | Sent back with | Config in this repo |
 |---|---|---|---|
-| Claude Code | `Stop` | `{"decision":"block"}` | `plugins/receipts/hooks/hooks.json` |
+| Claude Code | `Stop` | `{"decision":"block"}` | `plugins/agent-receipts/hooks/hooks.json` |
 | Codex | `Stop` | `{"decision":"block"}` | same file |
 | Gemini CLI | `AfterAgent` | `{"decision":"deny"}` | `hooks/hooks.json` |
 
 ## Status
 
 - Claude Code: tested live, including a false "Done" being caught and corrected.
-- Codex and Gemini CLI: built to their published hook contracts and covered by tests with simulated hook input. Not yet run inside those tools. Reports welcome.
+- Codex and Gemini CLI: install tested in the real tools, and the installed hook tested with hand-fed hook input. Not yet run through a live model turn in either. Reports welcome.
 
 ## Limits
 

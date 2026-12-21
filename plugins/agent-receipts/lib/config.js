@@ -12,11 +12,11 @@ const DEFAULTS = {
 };
 
 function load(dir) {
-  const file = path.join(dir, '.receipts.json');
+  const file = path.join(dir, '.agent-receipts.json');
   let user = {};
   if (fs.existsSync(file)) {
     try { user = JSON.parse(fs.readFileSync(file, 'utf8')); }
-    catch (e) { throw new Error(`.receipts.json is not valid JSON: ${e.message}`); }
+    catch (e) { throw new Error(`.agent-receipts.json is not valid JSON: ${e.message}`); }
   }
   return { ...DEFAULTS, ...user };
 }

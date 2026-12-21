@@ -3,7 +3,7 @@ const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const path = require('path');
-const L = (m) => require(`../plugins/receipts/lib/${m}`);
+const L = (m) => require(`../plugins/agent-receipts/lib/${m}`);
 const { analyzeClaim } = L('claim');
 const { parseSummary } = L('parse');
 
@@ -47,13 +47,13 @@ test('parse: common runner summaries', () => {
 test('versions agree across every manifest', () => {
   const root = path.join(__dirname, '..');
   const v = L('version');
-  for (const f of ['package.json', 'gemini-extension.json', 'plugins/receipts/.claude-plugin/plugin.json', 'plugins/receipts/.codex-plugin/plugin.json']) {
+  for (const f of ['package.json', 'gemini-extension.json', 'plugins/agent-receipts/.claude-plugin/plugin.json', 'plugins/agent-receipts/.codex-plugin/plugin.json']) {
     assert.equal(JSON.parse(fs.readFileSync(path.join(root, f), 'utf8')).version, v, f);
   }
 });
 
 test('the plugin directory is self-contained', () => {
-  const lib = path.join(__dirname, '..', 'plugins', 'receipts');
+  const lib = path.join(__dirname, '..', 'plugins', 'agent-receipts');
   for (const f of fs.readdirSync(path.join(lib, 'lib'))) {
     const src = fs.readFileSync(path.join(lib, 'lib', f), 'utf8');
     assert.ok(!/require\('\.\.\/\.\.\//.test(src), `${f} reaches outside the plugin directory`);

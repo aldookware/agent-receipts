@@ -1,11 +1,19 @@
 {
   "name": "aldookware",
-  "interface": { "displayName": "Receipts" },
+  "interface": {
+    "displayName": "Agent Receipts"
+  },
   "plugins": [
     {
-      "name": "receipts",
-      "source": { "source": "local", "path": "./plugins/receipts" },
-      "policy": { "installation": "AVAILABLE", "authentication": "ON_INSTALL" },
+      "name": "agent-receipts",
+      "source": {
+        "source": "local",
+        "path": "./plugins/agent-receipts"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
       "category": "Productivity"
     }
   ]

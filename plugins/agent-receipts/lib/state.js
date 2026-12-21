@@ -4,8 +4,8 @@ const os = require('os');
 const path = require('path');
 
 function dir() {
-  return process.env.RECEIPTS_STATE_DIR || process.env.CLAUDE_PLUGIN_DATA || process.env.PLUGIN_DATA ||
-    path.join(os.tmpdir(), 'receipts-state');
+  return process.env.AGENT_RECEIPTS_STATE_DIR || process.env.CLAUDE_PLUGIN_DATA || process.env.PLUGIN_DATA ||
+    path.join(os.tmpdir(), 'agent-receipts-state');
 }
 const file = (id) => path.join(dir(), `${String(id || 'default').replace(/[^\w.-]/g, '_')}.json`);
 
