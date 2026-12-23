@@ -12,7 +12,7 @@ Usage:
       --base <git-ref>             Compare against this ref (default: HEAD)
       --json                       Machine-readable output
   agent-receipts hook              Agent hook entry point (reads the hook JSON on stdin)
-  agent-receipts install <agent>   Add hooks to an agent's config: claude | codex | gemini
+  agent-receipts install <agent>   Add hooks to an agent's config: claude | codex | gemini | antigravity
       --global                     Write to your home directory instead of this project
   agent-receipts init              Write a .agent-receipts.json with the detected test command
   agent-receipts stats             How often "done" turned out to be false

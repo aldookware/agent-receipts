@@ -1,7 +1,7 @@
 {
   "name": "agent-receipts",
   "version": "0.3.0",
-  "description": "Catches coding agents that say \"done\" when the tests say otherwise. Works with Claude Code, Codex, Gemini CLI, and CI.",
+  "description": "Catches coding agents that say \"done\" when the tests say otherwise. Works with Claude Code, Codex, Gemini CLI, Antigravity, and CI.",
   "license": "MIT",
   "author": "Aldo Okware",
   "bin": {
@@ -11,7 +11,8 @@
     "plugins/agent-receipts"
   ],
   "scripts": {
-    "test": "node --test test/unit.test.js test/hook.test.js"
+    "test": "node --test test/unit.test.js test/hook.test.js",
+    "sync:antigravity": "node scripts/sync-antigravity.js"
   },
   "engines": {
     "node": ">=18"
@@ -20,6 +21,7 @@
     "claude-code",
     "codex",
     "gemini-cli",
+    "antigravity",
     "ai-agents",
     "hooks",
     "testing",

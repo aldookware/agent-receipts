@@ -47,7 +47,13 @@ test('parse: common runner summaries', () => {
 test('versions agree across every manifest', () => {
   const root = path.join(__dirname, '..');
   const v = L('version');
-  for (const f of ['package.json', 'gemini-extension.json', 'plugins/agent-receipts/.claude-plugin/plugin.json', 'plugins/agent-receipts/.codex-plugin/plugin.json']) {
+  for (const f of [
+    'package.json',
+    'gemini-extension.json',
+    'plugins/agent-receipts/.claude-plugin/plugin.json',
+    'plugins/agent-receipts/.codex-plugin/plugin.json',
+    'antigravity/plugin.json',
+  ]) {
     assert.equal(JSON.parse(fs.readFileSync(path.join(root, f), 'utf8')).version, v, f);
   }
 });
@@ -58,6 +64,31 @@ test('the plugin directory is self-contained', () => {
     const src = fs.readFileSync(path.join(lib, 'lib', f), 'utf8');
     assert.ok(!/require\('\.\.\/\.\.\//.test(src), `${f} reaches outside the plugin directory`);
   }
+});
+
+test('antigravity bundle is self-contained and in sync with core lib', () => {
+  const root = path.join(__dirname, '..');
+  const coreLib = path.join(root, 'plugins', 'agent-receipts', 'lib');
+  const agDir = path.join(root, 'antigravity');
+  const agLib = path.join(agDir, 'scripts', 'lib');
+  const manifest = JSON.parse(fs.readFileSync(path.join(agDir, 'plugin.json'), 'utf8'));
+  assert.equal(manifest.name, 'agent-receipts');
+  assert.ok(fs.existsSync(path.join(agDir, manifest.logo)), 'logo asset exists');
+  assert.ok(fs.existsSync(path.join(agDir, 'hooks.json')), 'hooks.json exists');
+  assert.ok(fs.existsSync(path.join(agDir, 'skills', 'check-receipts', 'SKILL.md')), 'skill exists');
+
+  const coreFiles = fs.readdirSync(coreLib).filter((f) => f.endsWith('.js')).sort();
+  const agFiles = fs.readdirSync(agLib).filter((f) => f.endsWith('.js')).sort();
+  assert.deepEqual(agFiles, coreFiles, 'run `npm run sync:antigravity` to sync antigravity/scripts/lib');
+  for (const f of coreFiles) {
+    assert.equal(
+      fs.readFileSync(path.join(agLib, f), 'utf8'),
+      fs.readFileSync(path.join(coreLib, f), 'utf8'),
+      `${f} drifted; run npm run sync:antigravity`
+    );
+  }
+  const agCli = fs.readFileSync(path.join(agDir, 'scripts', 'agent-receipts.js'), 'utf8');
+  assert.ok(!/require\('\.\.\//.test(agCli), 'antigravity CLI must not reach outside scripts/');
 });
 
 test('parse: Mocha ignores counts in test titles', () => {

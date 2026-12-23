@@ -1,0 +1,27 @@
+{
+  "$schema": "https://antigravity.google/schemas/v1/plugin.json",
+  "name": "agent-receipts",
+  "displayName": "Agent Receipts",
+  "version": "0.3.0",
+  "description": "Independently runs your test suite and scans diffs for weakened tests whenever an agent finishes code edits, sending back false completion claims.",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Run an Agent Receipts check on my current branch changes",
+    "Show my Agent Receipts stats and recent receipt log for this repository",
+    "Initialize a .agent-receipts.json config for this repository"
+  ],
+  "author": {
+    "name": "Aldo Okware",
+    "url": "https://github.com/aldookware"
+  },
+  "homepage": "https://github.com/aldookware/agent-receipts",
+  "repository": "https://github.com/aldookware/agent-receipts",
+  "license": "MIT",
+  "keywords": [
+    "testing",
+    "verification",
+    "hooks",
+    "guardrails",
+    "code-quality"
+  ]
+}

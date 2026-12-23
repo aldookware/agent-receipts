@@ -15,7 +15,9 @@ const state = require('./state');
 
 const resultFile = (id) => state.file(id, '.baseline');
 const pidFile = (id) => state.file(id, '.baseline-pid');
-const CLI = path.join(__dirname, '..', 'cli', 'agent-receipts.js');
+const CLI = fs.existsSync(path.join(__dirname, '..', 'cli', 'agent-receipts.js'))
+  ? path.join(__dirname, '..', 'cli', 'agent-receipts.js')
+  : path.join(__dirname, '..', 'agent-receipts.js');
 
 function running(id) {
   try { process.kill(Number(fs.readFileSync(pidFile(id), 'utf8')), 0); return true; } catch { return false; }
