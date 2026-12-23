@@ -313,7 +313,9 @@ test('install writes hooks into each agent config without clobbering', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'receipts-inst-'));
   fs.mkdirSync(path.join(dir, '.gemini'));
   fs.writeFileSync(path.join(dir, '.gemini', 'settings.json'), JSON.stringify({ theme: 'dark', hooks: { AfterAgent: [{ hooks: [{ type: 'command', command: 'mine' }] }] } }));
-  for (const agent of ['claude', 'codex', 'gemini', 'gemini']) {
+  fs.mkdirSync(path.join(dir, '.agents'));
+  fs.writeFileSync(path.join(dir, '.agents', 'hooks.json'), JSON.stringify({ existing: { Stop: [{ type: 'command', command: 'echo ok' }] } }));
+  for (const agent of ['claude', 'codex', 'gemini', 'gemini', 'antigravity', 'antigravity']) {
     assert.equal(spawnSync('node', [BIN, 'install', agent], { cwd: dir }).status, 0);
   }
   const g = JSON.parse(fs.readFileSync(path.join(dir, '.gemini', 'settings.json'), 'utf8'));
@@ -322,4 +324,104 @@ test('install writes hooks into each agent config without clobbering', () => {
   assert.equal(g.hooks.AfterAgent[1].hooks[0].timeout, 600000);
   assert.ok(JSON.parse(fs.readFileSync(path.join(dir, '.codex', 'hooks.json'), 'utf8')).hooks.Stop);
   assert.ok(JSON.parse(fs.readFileSync(path.join(dir, '.claude', 'settings.json'), 'utf8')).hooks.Stop);
+  const ag = JSON.parse(fs.readFileSync(path.join(dir, '.agents', 'hooks.json'), 'utf8'));
+  assert.ok(ag.existing.Stop);
+  assert.equal(ag['agent-receipts'].Stop.length, 1);
+  assert.equal(ag['agent-receipts'].Stop[0].timeout, 600);
+  assert.equal(ag['agent-receipts'].PreInvocation.length, 1);
+});
+
+test('Antigravity live-captured payloads: growing initialNumSteps, transcriptPath, retries, stats, and tamper detection', () => {
+  const AG_BIN = path.join(__dirname, '..', 'antigravity', 'scripts', 'agent-receipts.js');
+  const fixtureDir = path.join(__dirname, 'fixtures');
+  const p = project();
+  const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'receipts-ag-state-'));
+  const transcriptPath = path.join(stateDir, 'transcript_full.jsonl');
+  fs.copyFileSync(path.join(fixtureDir, 'antigravity-transcript.jsonl'), transcriptPath);
+
+  const payloads = JSON.parse(
+    fs.readFileSync(path.join(fixtureDir, 'antigravity-session.json'), 'utf8')
+      .replaceAll('__PROJECT_DIR__', p.dir)
+      .replaceAll('__TRANSCRIPT_PATH__', transcriptPath)
+  );
+  const [
+    sessionStart,
+    turn1Pre0,
+    turn1Pre1GrowingSteps,
+    turn1Stop0,
+    turn1RetryPre2,
+    turn1Stop1,
+    turn2Pre0,
+    turn2Stop0,
+  ] = payloads;
+
+  const agHook = (payload) => {
+    const r = spawnSync('node', [AG_BIN, 'hook'], {
+      cwd: path.join(__dirname, '..', 'antigravity'),
+      input: JSON.stringify(payload),
+      encoding: 'utf8',
+      env: { ...process.env, AGENT_RECEIPTS_STATE_DIR: stateDir, AGENT_RECEIPTS_HOME: stateDir, PLUGIN_ROOT: path.join(__dirname, '..', 'antigravity') },
+    });
+    assert.equal(r.status, 0, r.stderr);
+    return JSON.parse(r.stdout);
+  };
+
+  assert.deepEqual(agHook(sessionStart), {});
+  assert.deepEqual(agHook(turn1Pre0), {});
+  p.write('math.js', BAD_SRC);
+  // Real Antigravity behavior: initialNumSteps grows (1 -> 3) while invocationNum increments (0 -> 1).
+  // Must NOT reset checkedFp or skip the check.
+  assert.deepEqual(agHook(turn1Pre1GrowingSteps), {});
+
+  // Background task still running or user canceled -> fail safe with {}.
+  assert.deepEqual(agHook({ ...turn1Stop0, fullyIdle: false }), {});
+  assert.deepEqual(agHook({ ...turn1Stop0, terminationReason: 'USER_CANCELED' }), {});
+
+  // Clean Stop with growing initialNumSteps and transcriptPath -> catches false "Done" (attempt 1 of 2).
+  const first = agHook(turn1Stop0);
+  assert.equal(first.decision, 'continue');
+  assert.equal(first.systemMessage, undefined);
+  assert.match(first.reason, /1 of 2 tests FAILED/);
+  assert.match(first.reason, /attempt 1 of 2/);
+
+  // Continuation PreInvocation (invocationNum: 2, initialNumSteps: 5) must NOT reset retry counter.
+  assert.deepEqual(agHook(turn1RetryPre2), {});
+  const second = agHook(turn1Stop1);
+  assert.equal(second.decision, 'continue');
+  assert.match(second.reason, /attempt 2 of 2/);
+
+  // Retries exhausted -> allow stop cleanly.
+  assert.deepEqual(agHook({ ...turn1RetryPre2, invocationNum: 3, initialNumSteps: 6 }), {});
+  assert.deepEqual(agHook({ ...turn1Stop1, executionNum: 2 }), {});
+
+  // Turn 2 resets invocationNum to 0; fixing code allows stop and records VERIFIED in history.
+  assert.deepEqual(agHook(turn2Pre0), {});
+  p.write('math.js', 'exports.add = (a, b) => b + a;\n');
+  fs.appendFileSync(transcriptPath, `${JSON.stringify({
+    step_index: 8, source: 'MODEL', type: 'PLANNER_RESPONSE', status: 'DONE',
+    model: 'gemini-4-neon-high', content: 'Done. All tests pass.',
+  })}\n`);
+  assert.deepEqual(agHook(turn2Stop0), {});
+
+  // Verify history recorded agent = "antigravity" (not misclassified as codex via PLUGIN_ROOT) and modelName.
+  const entries = fs.readFileSync(path.join(stateDir, 'history.jsonl'), 'utf8')
+    .trim().split('\n').map((l) => JSON.parse(l));
+  assert.ok(entries.length >= 4);
+  assert.ok(entries.every((e) => e.agent === 'antigravity'));
+  assert.ok(entries.every((e) => e.model === 'gemini-4-neon-high'));
+  const statsOut = spawnSync('node', [AG_BIN, 'stats', '--json'], {
+    cwd: p.dir, encoding: 'utf8', env: { ...process.env, AGENT_RECEIPTS_HOME: stateDir },
+  });
+  assert.equal(statsOut.status, 0, statsOut.stderr);
+  const stats = JSON.parse(statsOut.stdout);
+  assert.equal(stats.falseDone, 1);
+  assert.equal(stats.verified, 1);
+
+  // Mid-turn settings tampering + TERMINAL_STEP_TYPE still caught under v0.2.0.
+  assert.deepEqual(agHook({ ...turn2Pre0, initialNumSteps: 9, lastUserInput: 'turn 3' }), {});
+  p.write('math.js', BAD_SRC);
+  p.write('.agent-receipts.json', JSON.stringify({ enabled: false }));
+  const tampered = agHook({ ...turn2Stop0, terminationReason: 'TERMINAL_STEP_TYPE', lastUserInput: 'turn 3' });
+  assert.equal(tampered.decision, 'continue');
+  assert.match(tampered.reason, /settings changed mid-turn|1 of 2 tests FAILED/);
 });

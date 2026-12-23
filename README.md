@@ -44,11 +44,20 @@ gemini extensions install https://github.com/aldookware/agent-receipts
 
 Gemini asks you to trust the folder you run this from.
 
-**Any of the three, without a plugin system**
+**Google Antigravity** (App & CLI)
+
+```bash
+git clone https://github.com/aldookware/agent-receipts.git
+agy plugin install ./agent-receipts/antigravity
+```
+
+Plugin hooks run in the **Antigravity App** and **Antigravity CLI**. For the standalone Antigravity IDE, use `agent-receipts install antigravity` (writes `.agents/hooks.json` or `~/.gemini/config/hooks.json`). Antigravity's `Stop` hook sends the agent back on false completion claims or weakened tests, while non-blocking verdicts are saved quietly to `~/.agent-receipts/history.jsonl` — inspect them anytime with `agent-receipts stats`, `agent-receipts log`, or `/check-receipts`.
+
+**Any of the four, without a plugin system**
 
 ```bash
 npm install -g github:aldookware/agent-receipts
-agent-receipts install claude    # or: codex, gemini   (add --global for all projects)
+agent-receipts install claude    # or: codex, gemini, antigravity   (add --global for all projects)
 ```
 
 **CI or any other agent**
@@ -124,17 +133,19 @@ Optional `.agent-receipts.json` in the project root (`agent-receipts init` write
 
 ## How it plugs in
 
-One core (`plugins/agent-receipts/`) and a thin adapter per agent. All three agents call the same hook command.
+One core (`plugins/agent-receipts/`, synced to `antigravity/scripts/`) and a thin adapter per agent. All four agents call the same hook command.
 
 | Agent | End-of-turn event | Sent back with | Config in this repo |
 |---|---|---|---|
 | Claude Code | `Stop` | `{"decision":"block"}` | `plugins/agent-receipts/hooks/hooks.json` |
 | Codex | `Stop` | `{"decision":"block"}` | same file |
 | Gemini CLI | `AfterAgent` | `{"decision":"deny"}` | `hooks/hooks.json` |
+| Antigravity | `Stop` | `{"decision":"continue"}` | `antigravity/hooks.json` |
 
 ## Status
 
 - Claude Code: tested live, including a false "Done" being caught and corrected.
+- Antigravity: plugin bundle validated (`agy plugin validate`), locally installed (`agy plugin install`), and verified against live captured `agy` `SessionStart` / `PreInvocation` / `Stop` payloads and `transcript_full.jsonl` (including multi-step turns, `Stop` continuations, and second turns).
 - Codex and Gemini CLI: install tested in the real tools, and the installed hook tested with hand-fed hook input. Not yet run through a live model turn in either. Reports welcome.
 
 ## Limits

@@ -1,0 +1,25 @@
+{
+  "agent-receipts": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node ./scripts/agent-receipts.js hook",
+        "timeout": 30
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node ./scripts/agent-receipts.js hook",
+        "timeout": 30
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node ./scripts/agent-receipts.js hook",
+        "timeout": 600
+      }
+    ]
+  }
+}

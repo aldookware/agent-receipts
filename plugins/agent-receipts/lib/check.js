@@ -8,14 +8,18 @@ const { scanCheats } = require('./cheats');
 const { analyzeClaim } = require('./claim');
 const gitx = require('./git');
 
+function real(d) {
+  try { return fs.realpathSync(d); } catch { return d; }
+}
+
 // Picks the directory the tests should run from: where the config or a
 // recognizable project lives, starting at cwd and falling back to the repo root.
 function projectDir(cwd) {
   const candidates = [cwd, gitx.root(cwd)].filter(Boolean);
   for (const d of candidates) {
-    if (fs.existsSync(path.join(d, config.FILE)) || detectTestCommand(d)) return d;
+    if (fs.existsSync(path.join(d, config.FILE)) || detectTestCommand(d)) return real(d);
   }
-  return cwd;
+  return real(cwd);
 }
 
 // A compact record of one test run, small enough to keep between turns.
