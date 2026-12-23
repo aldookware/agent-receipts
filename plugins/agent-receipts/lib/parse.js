@@ -5,7 +5,7 @@ const stripAnsi = (s) => s.replace(/\x1b\[[0-9;?]*[ -\/]*[@-~]/g, '');
 const num = (text, re) => { const m = text.match(re); return m ? Number(m[1]) : 0; };
 
 // Best-effort pass/fail/skip counts from common test runners. Null if unrecognized.
-// The exit code, not this, decides pass or fail.
+// A contradictory summary can prevent verification even when the command exits 0.
 function parseSummary(output) {
   const lines = output.split('\n');
   const last = (re) => { for (let i = lines.length - 1; i >= 0; i--) if (re.test(lines[i])) return lines[i]; return null; };
@@ -30,8 +30,8 @@ function parseSummary(output) {
     return counts(...[1, 2, 3].map((i) => cargo.reduce((a, m) => a + Number(m[i]), 0)));
   }
   // mocha: "38 passing" / "3 failing"
-  if (last(/^\s*\d+ passing\b/)) {
-    return counts(num(output, /(\d+) passing/), num(output, /(\d+) failing/), num(output, /(\d+) pending/));
+  if ((l = last(/^\s*\d+ passing(?: \([^)]*\))?\s*$/))) {
+    return counts(num(l, /(\d+) passing/), num(output, /^\s*(\d+) failing\s*$/m), num(output, /^\s*(\d+) pending\s*$/m));
   }
   // go: per-package "ok  pkg" / "FAIL pkg"
   const goOk = (output.match(/^ok\s+\S+/gm) || []).length;

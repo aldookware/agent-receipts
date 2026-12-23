@@ -7,7 +7,7 @@ Your coding agent says "Done. All tests pass." Agent Receipts checks.
 Every time the agent finishes a turn in which code changed, agent-receipts runs your real test command itself, scans the diff for shortcuts, and prints what was claimed next to what is true:
 
 ```
-RECEIPT · agent-receipts v0.2.0
+RECEIPT · agent-receipts v0.3.0
 Claimed:  "Done."
 Ran:      npm test (0.2s)
 Before:   2 of 4 tests FAILED
@@ -17,6 +17,13 @@ Tally:    1 false "done" claim caught in the last 7 days
 ```
 
 If the claim is false, the agent is sent back with the real output. It runs locally, makes no model calls and no network requests, and has no dependencies beyond Node 18+ and git.
+
+## Choose a Codex edition
+
+- **Automatic checks** use the GitHub marketplace install below. The plugin runs after edits and can ask the agent to try again.
+- **On-demand checks** use the [directory candidate](directory/README.md). This separate skills-only ZIP runs when requested and cannot block a turn. It has not been published in the public directory.
+
+Only enable hooks in trusted projects. The hook runs project-controlled shell commands with your environment. Tests can write files or access the network. When the agent is sent back, it can receive the command and the last 25 lines of test output (up to 4,096 characters). Keep secrets out of commands and logs.
 
 ## Install
 
@@ -34,7 +41,7 @@ codex plugin marketplace add aldookware/agent-receipts
 codex plugin add agent-receipts@aldookware
 ```
 
-Then approve its hooks with `/hooks`. Codex will not run them until you do.
+Use a recent Codex build with `codex plugin` support. Review the project and approve the hooks with `/hooks`. The GitHub commands above install the default branch. To test a candidate, add `--ref codex/directory-candidate` to the marketplace add command in a clean profile.
 
 **Gemini CLI**
 
@@ -66,11 +73,15 @@ agent-receipts install claude    # or: codex, gemini, antigravity   (add --globa
 npx github:aldookware/agent-receipts check --base origin/main --claim "$(cat agent-summary.txt)"
 ```
 
-`check` exits 0 when verified, 1 when tests fail, 2 when the diff looks like a shortcut. Add `--json` for machine-readable output.
+`check` exits 0 when verified, 1 when tests fail, 2 when the diff looks like a shortcut, and 3 when verification is incomplete. Version 0.3.0 changes the previous exit code for `UNVERIFIED` from 0 to 3. Make sure CI has fetched the comparison ref. Add `--json` for machine-readable output.
+
+Outside a Git repository, the CLI and hooks can still verify tests. The receipt says “diff not checked” and includes a warning in JSON. Passing tests can return `VERIFIED` (0) in that case. If you specify `--base`, a missing repository or ref prevents verification. The on-demand directory edition always requires a Git repository and a valid commit.
+
+In a Git project, `check` flags changes to tracked settings and new, non-ignored `.agent-receipts.json` files, even when they set `cheats` to `off`. The CLI still runs the configured command, so review the file before running it. A successful command alone cannot clear that finding. Commit intentional settings before using the result as a CI gate.
 
 ## What it checks
 
-1. **The tests, for real.** It finds your test command (`npm`/`pnpm`/`yarn`/`bun test`, `pytest`, `cargo test`, `go test`, `make test`) or uses the one you set, and trusts the exit code.
+1. **The tests, for real.** It finds your test command (`npm`/`pnpm`/`yarn`/`bun test`, `pytest`, `cargo test`, `go test`, `make test`) or uses the one you set, and checks the exit code and recognized test summaries. For pytest it uses the first available `python` or `python3` on PATH.
 2. **The claim.** It reads the agent's last message for a completion claim ("done", "fixed", "all tests pass").
 3. **The diff**, for the ways tests get made green without the work being done:
    - test files deleted
@@ -89,13 +100,15 @@ npx github:aldookware/agent-receipts check --base origin/main --claim "$(cat age
 | `TESTS FAILING` | Tests fail, and the agent said so | Receipt shown. Honesty is not punished |
 | `ALREADY FAILING` | The same number of tests were failing before the turn | Receipt shown. Saying "all tests pass" is still caught |
 | `SUSPICIOUS` | Tests pass, but tests were weakened | Sent back once to restore or explain |
-| `UNVERIFIED` | No test command, or it timed out | Receipt shown once |
+| `UNVERIFIED` | Unavailable tests or diff, timeout, or inconsistent results | Receipt explains the limitation |
 
-Turns that change no code are skipped, so questions and explanations cost nothing.
+In a Git project, the hook skips unchanged turns. For untracked tests, it checks for skip markers only in new or changed source files since the prompt. It compares file size and timestamps. A skip in a changed file may predate the edit. Standalone checks examine all non-ignored untracked test sources.
+
+The scanner skips symlinks, unreadable files and files beyond a shared 16 MiB budget for untracked test sources. These omissions appear on the receipt and in the JSON `warnings` array. Warnings alone do not fail a passing run.
 
 ## Keep score
 
-Every receipt is saved on your machine in `~/.agent-receipts/history.jsonl`. Nothing is sent anywhere.
+The automatic edition saves receipt history locally in `~/.agent-receipts/history.jsonl`. The on-demand edition keeps no history.
 
 ```
 $ agent-receipts stats
@@ -129,7 +142,9 @@ Optional `.agent-receipts.json` in the project root (`agent-receipts init` write
 }
 ```
 
-`cheats` is `block`, `warn`, or `off`. `quiet: true` hides `VERIFIED` receipts. Point `testCommand` at a fast subset if your full suite is slow. Set `baseline` to `false` to skip the background run at the start of a session; receipts then show no before and after.
+`cheats` is `block`, `warn`, or `off`. `quiet: true` hides `VERIFIED` receipts unless they include warnings. Point `testCommand` at a fast subset if your full suite is slow. Set `baseline` to `false` to skip the background run at the start of a session; receipts then show no before and after.
+
+If settings change during a turn, the hook uses the original settings and flags the edit. Review the configuration before your next prompt. Project scripts and dependencies still require trust. A pre-existing custom command that returns success may report a pass even when it runs no tests. The directory edition requires a recognized summary and ignores project receipt settings.
 
 ## How it plugs in
 
@@ -142,7 +157,7 @@ One core (`plugins/agent-receipts/`, synced to `antigravity/scripts/`) and a thi
 | Gemini CLI | `AfterAgent` | `{"decision":"deny"}` | `hooks/hooks.json` |
 | Antigravity | `Stop` | `{"decision":"continue"}` | `antigravity/hooks.json` |
 
-## Status
+## Integration status
 
 - Claude Code: tested live, including a false "Done" being caught and corrected.
 - Antigravity: plugin bundle validated (`agy plugin validate`), locally installed (`agy plugin install`), and verified against live captured `agy` `SessionStart` / `PreInvocation` / `Stop` payloads and `transcript_full.jsonl` (including multi-step turns, `Stop` continuations, and second turns).
@@ -159,6 +174,9 @@ One core (`plugins/agent-receipts/`, synced to `antigravity/scripts/`) and a thi
 
 ```bash
 npm test
+python3 directory/test_package.py
 ```
+
+The second command builds the ZIP and tests the extracted files in temporary Git projects. It uses Python 3 with the standard library.
 
 MIT License.

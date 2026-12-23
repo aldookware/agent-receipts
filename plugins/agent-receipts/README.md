@@ -5,7 +5,7 @@ Your coding agent says "Done. All tests pass." Agent Receipts checks.
 Every time the agent finishes a turn in which code changed, this plugin runs your project's real test command itself, scans the changes for shortcuts, and prints what was claimed next to what is true:
 
 ```
-RECEIPT · agent-receipts v0.2.0
+RECEIPT · agent-receipts v0.3.0
 Claimed:  "Done."
 Ran:      npm test (0.2s)
 Before:   2 of 4 tests FAILED
@@ -17,16 +17,21 @@ If the claim is false, the agent is sent back with the real test output, up to t
 
 ## Install
 
+For Codex, run these commands and approve the hooks with `/hooks` in a trusted project.
+
+```sh
+codex plugin marketplace add aldookware/agent-receipts
+codex plugin add agent-receipts@aldookware
 ```
-/plugin install agent-receipts --marketplace aldookware/agent-receipts
-```
+
+For Claude Code, use `claude plugin marketplace add aldookware/agent-receipts` followed by `claude plugin install agent-receipts@aldookware`.
 
 ## What it runs, reads, and sends
 
 - **Runs:** your project's own test command (for example `npm test` or `pytest`), found automatically or set by you, plus read-only `git` commands. It runs them on your machine with Node.js: once in the background when a session starts, to learn what was already failing, and again each time the agent finishes a turn that changed code.
 - **Reads:** the agent's last message, the model name from the session transcript, your git diff, and an optional `.agent-receipts.json` file in the project.
 - **Writes:** a small state file per session in the plugin's data folder or your system temp folder, and one line per receipt in `~/.agent-receipts/history.jsonl`.
-- **Sends:** nothing. It makes no network requests and no model calls.
+- **Shares with your agent** the receipt and, on a blocked failure, up to 25 lines of test output capped at 4,096 characters. Keep secrets out of commands and logs. The plugin has no upload service. Project commands can read your environment, access the network and modify files. Only enable it in trusted projects.
 
 ## What it catches
 
@@ -37,7 +42,9 @@ If the claim is false, the agent is sent back with the real test output, up to t
 
 ## Requirements
 
-Node.js 18 or later, and git.
+Node.js 18 or later and Git. Outside a Git repository, the hook can verify a completion claim by running tests alone. The receipt warns that the diff was not checked.
+
+For untracked tests the hook scans new or changed source files since the prompt. The receipt warns about symlinks, unreadable files and files that exceed the shared 16 MiB scan budget.
 
 ## Configure
 

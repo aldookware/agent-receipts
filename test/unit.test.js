@@ -90,3 +90,8 @@ test('antigravity bundle is self-contained and in sync with core lib', () => {
   const agCli = fs.readFileSync(path.join(agDir, 'scripts', 'agent-receipts.js'), 'utf8');
   assert.ok(!/require\('\.\.\//.test(agCli), 'antigravity CLI must not reach outside scripts/');
 });
+
+test('parse: Mocha ignores counts in test titles', () => {
+  const summary = parseSummary('  ✔ retries when 2 failing requests come back\n  ✔ 3 pending jobs\n  2 passing (9ms)');
+  assert.deepEqual([summary.passed, summary.failed, summary.skipped], [2, 0, 0]);
+});

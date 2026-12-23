@@ -12,3 +12,4 @@ jobs:
         with:
           node-version: ${{ matrix.node }}
       - run: npm test
+      - run: python3 directory/test_package.py

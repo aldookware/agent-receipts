@@ -3,8 +3,7 @@ const fs = require('fs');
 const path = require('path');
 const config = require('./config');
 const { detectTestCommand } = require('./detect');
-const { runTests } = require('./runner');
-const { scanCheats } = require('./cheats');
+const { evaluate } = require('./evaluate');
 const { analyzeClaim } = require('./claim');
 const gitx = require('./git');
 
@@ -24,7 +23,7 @@ function projectDir(cwd) {
 
 // A compact record of one test run, small enough to keep between turns.
 function outcome(test) {
-  if (!test || test.timedOut || test.error) return null;
+  if (!test || test.timedOut || test.error || test.exitCode === null) return null;
   const s = test.summary;
   return { ok: test.ok, failed: s ? s.failed : null, total: s ? s.total : null, unit: s ? s.unit : 'tests' };
 }
@@ -42,25 +41,18 @@ function untouched(now, before) {
 //   cfg            settings to use instead of the file on disk
 //   extraFindings  shortcuts the caller noticed itself
 //   scanConfig     false when the caller tracks settings edits itself
-function runCheck({ cwd, claimText, base, before = null, cfg = null, extraFindings = [], scanConfig = true }) {
+function runCheck({ cwd, claimText, base, before = null, cfg = null, extraFindings = [], scanConfig = true, untrackedBefore }) {
   const dir = projectDir(cwd);
   cfg = cfg || config.load(dir);
   const claim = analyzeClaim(claimText);
   const command = cfg.testCommand || detectTestCommand(dir);
-  const test = command ? runTests(command, dir, cfg.timeoutSeconds) : null;
-  const cheats = [...(cfg.cheats === 'off' ? [] : scanCheats(dir, base, { scanConfig })), ...extraFindings];
-  const now = outcome(test);
-
-  let verdict;
-  if (!now) verdict = 'UNVERIFIED';
-  else if (!now.ok) {
-    // Failing before the turn started excuses "done", but not "the tests pass".
-    if (before && before.ok === false && untouched(now, before) && !claim.testsPass) verdict = 'ALREADY_FAILING';
-    else verdict = claim.done ? 'NOT_DONE' : 'FAILING';
-  } else if (cheats.length) verdict = 'SUSPICIOUS';
-  else verdict = 'VERIFIED';
-
-  return { verdict, claim, command, test, now, before, cheats, cfg, dir };
+  const result = evaluate({ dir, cfg, claim, command, base, extraFindings, scanConfig, untrackedBefore });
+  const now = outcome(result.test);
+  // A pre-existing failure excuses "done" but never a claim that tests pass.
+  if (now && !now.ok && before && !before.ok && untouched(now, before) && !claim.testsPass) {
+    result.verdict = 'ALREADY_FAILING';
+  }
+  return { ...result, now, before };
 }
 
 module.exports = { runCheck, projectDir, outcome };

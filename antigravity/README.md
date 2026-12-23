@@ -7,7 +7,7 @@ Every time Antigravity finishes a turn in which code changed, Agent Receipts ind
 If the agent falsely claims completion while tests fail — or weakens tests — the `Stop` hook sends the agent back (`{"decision": "continue"}`) with the receipt and failing test output:
 
 ```text
-RECEIPT · agent-receipts v0.2.0
+RECEIPT · agent-receipts v0.3.0
 Claimed:  "Done."
 Ran:      npm test (0.2s)
 Before:   2 of 4 tests FAILED

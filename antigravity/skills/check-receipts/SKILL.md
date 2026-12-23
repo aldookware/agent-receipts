@@ -35,10 +35,12 @@ Useful flags:
 
 Exit codes:
 
-- `0`: `VERIFIED` or `UNVERIFIED` (tests pass or no test command detected).
+- `0`: `VERIFIED` (tests pass and the diff looks clean).
 - `1`: `NOT_DONE` or `FAILING` (tests failed).
 - `2`: `SUSPICIOUS` (diff deleted test files, added skips, removed assertions,
   modified `.agent-receipts.json`, or bypassed test failures).
+- `3`: `UNVERIFIED` (no test command, a timeout, an unavailable comparison
+  ref, or a test summary that contradicts the exit code).
 
 ## View Receipt Stats and History Log
 

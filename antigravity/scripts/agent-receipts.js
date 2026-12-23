@@ -23,7 +23,7 @@ Usage:
       -n <count>                   How many to show (default: 15)
       --all                        Every project on this machine
 
-Exit codes for check: 0 verified or unverified, 1 tests failing, 2 suspicious.`;
+Exit codes for check: 0 verified, 1 tests failing, 2 suspicious, 3 unverified.`;
 
 function arg(args, name) {
   const i = args.indexOf(name);
@@ -49,12 +49,12 @@ function main() {
   if (cmd === 'check') {
     const { runCheck } = require('./lib/check');
     const { render, toJSON } = require('./lib/receipt');
+    if (args.includes('--base') && !arg(args, '--base')) throw new Error('--base requires a Git ref');
     const claimFile = arg(args, '--claim-file');
     const claimText = claimFile ? fs.readFileSync(claimFile, 'utf8') : arg(args, '--claim') || '';
     const r = runCheck({ cwd: process.cwd(), claimText, base: arg(args, '--base') });
     console.log(args.includes('--json') ? JSON.stringify(toJSON(r), null, 2) : render(r));
-    if (r.verdict === 'NOT_DONE' || r.verdict === 'FAILING') return 1;
-    return r.verdict === 'SUSPICIOUS' ? 2 : 0;
+    return require('./lib/evaluate').exitCode(r);
   }
 
   if (cmd === 'stats' || cmd === 'log') {

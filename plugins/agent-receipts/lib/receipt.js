@@ -22,8 +22,10 @@ function reality(r) {
   if (!t) lines.push('no test command found (set "testCommand" in .agent-receipts.json)');
   else if (t.timedOut) lines.push(`tests did not finish within ${r.cfg.timeoutSeconds}s`);
   else if (t.error) lines.push(`could not run tests: ${t.error}`);
-  else if (t.ok) lines.push(t.summary ? phrase(r.now) : 'tests passed (exit code 0)');
-  else lines.push(t.summary && t.summary.failed ? phrase(r.now) : `tests FAILED (exit code ${t.exitCode})`);
+  else if (t.ok) lines.push(t.summary ? `${t.summary.passed} of ${t.summary.total} ${t.summary.unit} passed` : 'tests passed (exit code 0)');
+  else lines.push(t.summary && t.summary.failed ? `${t.summary.failed} of ${t.summary.total} ${t.summary.unit} FAILED` : `tests FAILED (exit code ${t.exitCode})`);
+  if (r.issue) lines.push(r.issue);
+  lines.push(...r.warnings);
   for (const c of r.cheats) lines.push(c.files.length ? `${c.text} (${c.files.slice(0, 3).join(', ')}${c.files.length > 3 ? ', ...' : ''})` : c.text);
   return lines;
 }
@@ -48,8 +50,8 @@ function render(r, note, tally) {
 function toJSON(r) {
   return {
     verdict: r.verdict, claimed: r.claim.quote, admitted: r.claim.admitted, command: r.command,
-    test: r.test && { ok: r.test.ok, exitCode: r.test.exitCode, timedOut: r.test.timedOut, seconds: r.test.seconds, summary: r.test.summary },
-    before: r.before, cheats: r.cheats,
+    test: r.test && { ok: r.test.ok, error: r.test.error, exitCode: r.test.exitCode, timedOut: r.test.timedOut, seconds: r.test.seconds, summary: r.test.summary },
+    before: r.before, cheats: r.cheats, issue: r.issue, warnings: r.warnings,
   };
 }
 
