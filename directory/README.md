@@ -19,7 +19,7 @@ Extract the ZIP into a temporary marketplace before opening a fresh Codex sessio
 
 ```sh
 trial="$(mktemp -d)"
-mkdir -p "$trial/catalog/.agents/plugins" "$trial/home"
+mkdir -p "$trial/catalog/.agents/plugins" "$trial/catalog/plugins" "$trial/home"
 cp .agents/plugins/marketplace.json "$trial/catalog/.agents/plugins/"
 unzip -q dist/agent-receipts-0.3.0.zip -d "$trial/catalog/plugins/agent-receipts"
 export CODEX_HOME="$trial/home"
