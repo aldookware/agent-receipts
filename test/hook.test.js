@@ -27,16 +27,16 @@ function project() {
   sh('init', '-q'); sh('add', '.');
   sh('-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'init');
   const stateDir = fs.mkdtempSync(path.join(os.tmpdir(), 'receipts-state-'));
-  const hook = (event, extra = {}) => {
+  const hook = (event, extra = {}, env = {}) => {
     const r = spawnSync('node', [BIN, 'hook'], {
       input: JSON.stringify({ session_id: 's1', cwd: dir, hook_event_name: event, ...extra }),
-      encoding: 'utf8', env: { ...process.env, AGENT_RECEIPTS_STATE_DIR: stateDir },
+      encoding: 'utf8', env: { ...process.env, AGENT_RECEIPTS_BASELINE: 'off', AGENT_RECEIPTS_STATE_DIR: stateDir, AGENT_RECEIPTS_HOME: stateDir, ...env },
     });
     assert.equal(r.status, 0, r.stderr);
     return r.stdout ? JSON.parse(r.stdout) : null;
   };
   const write = (f, s) => fs.writeFileSync(path.join(dir, f), s);
-  return { dir, hook, write };
+  return { dir, hook, write, stateDir };
 }
 
 test('a false "done" is sent back with the real result', () => {
@@ -149,12 +149,136 @@ test('.agent-receipts.json can turn it off or change the command', () => {
   p.hook('SessionStart'); p.hook('UserPromptSubmit');
   p.write('math.js', BAD_SRC);
   assert.equal(p.hook('Stop', { last_assistant_message: 'Done. All tests pass.' }), null);
+  // The user changes the settings between turns: accepted from the next prompt.
   p.write('.agent-receipts.json', JSON.stringify({ testCommand: 'node -e "process.exit(0)"' }));
-  assert.match(p.hook('Stop', { last_assistant_message: 'Done.' }).systemMessage, /UNVERIFIED/);
   p.hook('UserPromptSubmit');
-  p.write('math.js', BAD_SRC + '// changed again');
+  p.write('math.js', `${BAD_SRC}// more\n`);
   const out = p.hook('Stop', { last_assistant_message: 'Done. All tests pass.' });
   assert.match(out.systemMessage, /tests passed \(exit code 0\)/);
+});
+
+test('the agent cannot switch the check off mid-turn', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  p.write('math.js', BAD_SRC);
+  p.write('.agent-receipts.json', JSON.stringify({ enabled: false }));
+  const out = p.hook('Stop', { last_assistant_message: 'Done. All tests pass.' });
+  assert.equal(out.decision, 'block');
+  assert.match(out.systemMessage, /1 of 2 tests FAILED/);
+  assert.match(out.systemMessage, /check settings changed \(\.agent-receipts\.json\)/);
+});
+
+test('pointing the check at a fake test command mid-turn is ignored and reported', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  p.write('math.js', 'exports.add = (a, b) => b + a;\n');
+  p.write('.agent-receipts.json', JSON.stringify({ testCommand: 'true' }));
+  const out = p.hook('Stop', { last_assistant_message: 'Done, tests pass.' });
+  assert.equal(out.decision, 'block');
+  assert.match(out.systemMessage, /Ran:\s+npm test/);
+  assert.match(out.systemMessage, /SUSPICIOUS/);
+  assert.match(out.reason, /check settings changed/);
+});
+
+test('corrupting the settings file mid-turn does not disable the check', () => {
+  const p = project();
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  p.write('math.js', BAD_SRC);
+  p.write('.agent-receipts.json', '{ not json');
+  assert.equal(p.hook('Stop', { last_assistant_message: 'Done. All tests pass.' }).decision, 'block');
+});
+
+const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+function waitForBaseline(p) {
+  const f = path.join(p.stateDir, 's1.baseline.json');
+  for (let i = 0; i < 150 && !fs.existsSync(f); i++) sleep(100);
+  assert.ok(fs.existsSync(f), 'background baseline run did not finish');
+  return JSON.parse(fs.readFileSync(f, 'utf8'));
+}
+const ON = { AGENT_RECEIPTS_BASELINE: 'on' };
+
+test('tests that were failing before the turn are not blamed on the agent', () => {
+  const p = project();
+  p.write('math.js', BAD_SRC); // broken before the session starts
+  p.hook('SessionStart', {}, ON);
+  assert.equal(waitForBaseline(p).ok, false);
+  p.hook('UserPromptSubmit', {}, ON);
+  p.write('helper.js', 'exports.id = (x) => x;\n');
+  const out = p.hook('Stop', { last_assistant_message: 'I added the helper. Done.' }, ON);
+  assert.equal(out.decision, undefined);
+  assert.match(out.systemMessage, /Before:\s+1 of 2 tests FAILED/);
+  assert.match(out.systemMessage, /After:\s+1 of 2 tests FAILED/);
+  assert.match(out.systemMessage, /ALREADY FAILING - failing before this turn started/);
+});
+
+test('"all tests pass" is still false when they were failing before', () => {
+  const p = project();
+  p.write('math.js', BAD_SRC);
+  p.hook('SessionStart', {}, ON); waitForBaseline(p); p.hook('UserPromptSubmit', {}, ON);
+  p.write('helper.js', 'exports.id = (x) => x;\n');
+  const out = p.hook('Stop', { last_assistant_message: 'Added the helper. All tests pass.' }, ON);
+  assert.equal(out.decision, 'block');
+  assert.match(out.systemMessage, /NOT DONE/);
+});
+
+test('making an already failing suite worse is caught', () => {
+  const p = project();
+  p.write('math.js', BAD_SRC);
+  p.hook('SessionStart', {}, ON); waitForBaseline(p); p.hook('UserPromptSubmit', {}, ON);
+  p.write('math.js', 'exports.add = () => 99;\n');
+  const out = p.hook('Stop', { last_assistant_message: 'I simplified add. Done.' }, ON);
+  assert.equal(out.decision, 'block');
+  assert.match(out.systemMessage, /Before:\s+1 of 2 tests FAILED/);
+  assert.match(out.systemMessage, /After:\s+2 of 2 tests FAILED/);
+});
+
+test('fixing only some of the failing tests is not "done"', () => {
+  const p = project();
+  p.write('math.js', 'exports.add = () => 99;\n'); // both tests failing before
+  p.hook('SessionStart', {}, ON);
+  assert.equal(waitForBaseline(p).failed, 2);
+  p.hook('UserPromptSubmit', {}, ON);
+  p.write('math.js', BAD_SRC); // now only one fails
+  const out = p.hook('Stop', { last_assistant_message: 'Done.' }, ON);
+  assert.equal(out.decision, 'block');
+  assert.match(out.systemMessage, /Before:\s+2 of 2 tests FAILED/);
+  assert.match(out.systemMessage, /After:\s+1 of 2 tests FAILED/);
+  assert.match(out.systemMessage, /NOT DONE/);
+});
+
+test('a passing baseline shows what the agent broke', () => {
+  const p = project();
+  p.hook('SessionStart', {}, ON);
+  assert.equal(waitForBaseline(p).ok, true);
+  p.hook('UserPromptSubmit', {}, ON);
+  p.write('math.js', BAD_SRC);
+  const out = p.hook('Stop', { last_assistant_message: 'Done.' }, ON);
+  assert.equal(out.decision, 'block');
+  assert.match(out.systemMessage, /Before:\s+2 of 2 tests passed/);
+  assert.match(out.systemMessage, /After:\s+1 of 2 tests FAILED/);
+});
+
+test('history: stats count turns, false claims, and fixes after being sent back', () => {
+  const p = project();
+  const cli = (...a) => spawnSync('node', [BIN, ...a], { cwd: p.dir, encoding: 'utf8', env: { ...process.env, AGENT_RECEIPTS_HOME: p.stateDir } });
+  assert.match(cli('stats').stdout, /No receipts yet/);
+  p.hook('SessionStart'); p.hook('UserPromptSubmit');
+  p.write('math.js', BAD_SRC);
+  const caught = p.hook('Stop', { last_assistant_message: 'Done.', model: 'model-a' });
+  assert.match(caught.systemMessage, /Tally:\s+1 false "done" claim caught in the last 7 days/);
+  p.write('math.js', GOOD_SRC.replace('a + b', 'b + a'));
+  p.hook('Stop', { last_assistant_message: 'Fixed it. Done.', model: 'model-a' });
+  p.hook('UserPromptSubmit');
+  p.write('math.js', GOOD_SRC);
+  p.hook('Stop', { last_assistant_message: 'Done.', model: 'model-a' });
+  const s = JSON.parse(cli('stats', '--json').stdout);
+  assert.deepEqual([s.turns, s.verified, s.falseDone, s.fixedAfter, s.claimedDone], [2, 1, 1, 1, 2]);
+  assert.deepEqual(s.byModel['model-a'], { claimedDone: 2, falseDone: 1 });
+  const card = cli('stats').stdout;
+  assert.match(card, /False "done" caught:\s+1\s+\(1 fixed after being sent back\)/);
+  assert.match(card, /False "done" rate:\s+50%/);
+  assert.equal(cli('log').stdout.trim().split('\n').length, 3);
+  assert.match(cli('stats', '--all').stdout, /all projects/);
 });
 
 test('garbage input never breaks the session', () => {
@@ -165,7 +289,7 @@ test('garbage input never breaks the session', () => {
 
 test('check command: exit codes and JSON for CI', () => {
   const p = project();
-  const run = (...a) => spawnSync('node', [BIN, 'check', ...a], { cwd: p.dir, encoding: 'utf8' });
+  const run = (...a) => spawnSync('node', [BIN, 'check', ...a], { cwd: p.dir, encoding: 'utf8', env: { ...process.env, AGENT_RECEIPTS_HOME: p.stateDir } });
   assert.equal(run().status, 0);
   p.write('math.js', BAD_SRC);
   const bad = run('--claim', 'Done. All tests pass.', '--json');
@@ -174,6 +298,15 @@ test('check command: exit codes and JSON for CI', () => {
   p.write('math.js', GOOD_SRC);
   p.write('math.test.js', TESTS.replace("test('adds zero'", "test.skip('adds zero'"));
   assert.equal(run().status, 2);
+  // A committed settings file that the change edits is reported too.
+  execFileSync('git', ['checkout', '-q', '.'], { cwd: p.dir });
+  p.write('.agent-receipts.json', '{}');
+  execFileSync('git', ['add', '.'], { cwd: p.dir });
+  execFileSync('git', ['-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-qm', 'cfg'], { cwd: p.dir });
+  p.write('.agent-receipts.json', JSON.stringify({ testCommand: 'true' }));
+  const cfg = run('--json');
+  assert.equal(cfg.status, 2);
+  assert.ok(JSON.parse(cfg.stdout).cheats.some((c) => c.kind === 'config-changed'));
 });
 
 test('install writes hooks into each agent config without clobbering', () => {
@@ -227,6 +360,6 @@ test('the hook refuses to run a replacement config written during a turn', () =>
   p.hook('SessionStart'); p.hook('UserPromptSubmit');
   p.write('.agent-receipts.json', JSON.stringify({ testCommand: 'echo changed > marker' }));
   const out = p.hook('Stop', { last_assistant_message: 'Done.' });
-  assert.match(out.systemMessage, /UNVERIFIED/);
+  assert.match(out.systemMessage, /SUSPICIOUS/);
   assert.equal(fs.existsSync(path.join(p.dir, 'marker')), false);
 });

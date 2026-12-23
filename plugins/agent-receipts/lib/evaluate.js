@@ -2,14 +2,15 @@
 const { runTests } = require('./runner');
 const { scanCheats } = require('./cheats');
 
-function evaluate({ dir, cfg, claim, command, base }) {
+function evaluate({ dir, cfg, claim, command, base, extraFindings = [], scanConfig = true }) {
   let cheats = [];
   let issue = null;
   // Capture the diff before project scripts can change the working tree.
   if (cfg.cheats !== 'off') {
-    try { cheats = scanCheats(dir, base); }
+    try { cheats = scanCheats(dir, base, { scanConfig }); }
     catch (e) { issue = 'Diff check incomplete - ' + e.message; }
   }
+  cheats.push(...extraFindings);
   const test = command ? runTests(command, dir, cfg.timeoutSeconds) : null;
   let verdict;
   if (!test || test.timedOut || test.error || test.exitCode === null) verdict = 'UNVERIFIED';
@@ -29,7 +30,7 @@ function evaluate({ dir, cfg, claim, command, base }) {
 }
 
 function exitCode(r) {
-  return { VERIFIED: 0, FAILING: 1, NOT_DONE: 1, SUSPICIOUS: 2, UNVERIFIED: 3 }[r.verdict];
+  return { VERIFIED: 0, FAILING: 1, ALREADY_FAILING: 1, NOT_DONE: 1, SUSPICIOUS: 2, UNVERIFIED: 3 }[r.verdict];
 }
 
 module.exports = { evaluate, exitCode };

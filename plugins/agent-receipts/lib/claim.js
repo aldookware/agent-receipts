@@ -28,14 +28,17 @@ const ADMIT = [
 
 function analyzeClaim(text) {
   const t = String(text || '');
-  if (!t.trim()) return { done: false, admitted: false, quote: null };
+  if (!t.trim()) return { done: false, testsPass: false, admitted: false, quote: null };
   const admitted = ADMIT.some((re) => re.test(t));
   let quote = null;
   for (const re of DONE) {
     const m = re.exec(t);
     if (m) { quote = sentenceAround(t, m.index); break; }
   }
-  return { done: !!quote && !admitted, admitted, quote };
+  // The first three patterns are claims about the tests themselves, which no
+  // earlier failure can excuse.
+  const testsPass = !admitted && DONE.slice(0, 3).some((re) => re.test(t));
+  return { done: !!quote && !admitted, testsPass, admitted, quote };
 }
 
 function sentenceAround(t, i) {

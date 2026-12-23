@@ -2,6 +2,8 @@
 const fs = require('fs');
 const path = require('path');
 
+const FILE = '.agent-receipts.json';
+
 const DEFAULTS = {
   enabled: true,
   testCommand: null,      // auto-detected when null
@@ -9,16 +11,25 @@ const DEFAULTS = {
   maxRetries: 2,          // how many times a false "done" is sent back per prompt
   cheats: 'block',        // "block" | "warn" | "off"
   quiet: false,           // true: only show receipts that are not VERIFIED
+  baseline: true,         // run the tests in the background before the agent starts, to know what was already failing
 };
 
-function load(dir) {
-  const file = path.join(dir, '.agent-receipts.json');
-  let user = {};
-  if (fs.existsSync(file)) {
-    try { user = JSON.parse(fs.readFileSync(file, 'utf8')); }
-    catch (e) { throw new Error(`.agent-receipts.json is not valid JSON: ${e.message}`); }
-  }
-  return { ...DEFAULTS, ...user };
+// The file's exact text, or null when there is none. Used to notice edits.
+function loadRaw(dir) {
+  try { return fs.readFileSync(path.join(dir, FILE), 'utf8'); } catch { return null; }
 }
 
-module.exports = { load, DEFAULTS };
+function parse(raw) {
+  let user = {};
+  if (raw !== null && raw !== undefined) {
+    try { user = JSON.parse(raw); }
+    catch (e) { throw new Error(`${FILE} is not valid JSON: ${e.message}`); }
+  }
+  const cfg = { ...DEFAULTS, ...user };
+  if (process.env.AGENT_RECEIPTS_BASELINE === 'off') cfg.baseline = false;
+  return cfg;
+}
+
+const load = (dir) => parse(loadRaw(dir));
+
+module.exports = { load, loadRaw, parse, DEFAULTS, FILE };

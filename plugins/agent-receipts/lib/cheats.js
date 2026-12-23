@@ -18,7 +18,7 @@ const WEAKEN = /\|\|\s*true\b|--passWithNoTests|--no-verify|;\s*exit 0\b|continu
 
 // Looks at what changed since `base` for the shortcuts that make tests pass
 // without the work being done. Returns a list of plain-language findings.
-function scanCheats(cwd, base) {
+function scanCheats(cwd, base, { scanConfig = true } = {}) {
   cwd = root(cwd);
   if (!cwd) throw new Error('Git working tree unavailable');
   const ref = base
@@ -33,6 +33,12 @@ function scanCheats(cwd, base) {
   if (names === null || diff === null || others === null) throw new Error('Git diff unavailable');
   const deleted = names.split('\0').filter(isTestFile);
   if (deleted.length) findings.push({ kind: 'deleted-tests', text: `${plural(deleted.length, 'test file')} deleted`, files: deleted });
+
+  if (scanConfig) {
+    const changed = git(cwd, [...args, '--no-renames', '--name-only', '-z', ref, '--', '.agent-receipts.json', ':(glob)**/.agent-receipts.json']);
+    if (changed === null) throw new Error('Cannot check receipt settings');
+    if (changed) findings.push(CONFIG_CHANGED);
+  }
 
   let file = null;
   const skipped = new Set(); let skipCount = 0;
@@ -81,6 +87,8 @@ function scanCheats(cwd, base) {
   return findings;
 }
 
+const CONFIG_CHANGED = { kind: 'config-changed', text: 'check settings changed', files: ['.agent-receipts.json'] };
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-module.exports = { scanCheats, isTestFile };
+module.exports = { scanCheats, isTestFile, CONFIG_CHANGED };

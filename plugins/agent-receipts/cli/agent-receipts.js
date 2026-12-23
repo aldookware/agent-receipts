@@ -15,6 +15,13 @@ Usage:
   agent-receipts install <agent>   Add hooks to an agent's config: claude | codex | gemini
       --global                     Write to your home directory instead of this project
   agent-receipts init              Write a .agent-receipts.json with the detected test command
+  agent-receipts stats             How often "done" turned out to be false
+      --days <n>                   Look back this many days (default: 7)
+      --all                        Every project on this machine, not just this one
+      --json                       Machine-readable output
+  agent-receipts log               Recent receipts for this project
+      -n <count>                   How many to show (default: 15)
+      --all                        Every project on this machine
 
 Exit codes for check: 0 verified, 1 tests failing, 2 suspicious, 3 unverified.`;
 
@@ -48,6 +55,29 @@ function main() {
     const r = runCheck({ cwd: process.cwd(), claimText, base: arg(args, '--base') });
     console.log(args.includes('--json') ? JSON.stringify(toJSON(r), null, 2) : render(r));
     return require('../lib/evaluate').exitCode(r);
+  }
+
+  if (cmd === 'stats' || cmd === 'log') {
+    const history = require('../lib/history');
+    const { projectDir } = require('../lib/check');
+    const all = args.includes('--all');
+    const project = all ? null : projectDir(process.cwd());
+    if (cmd === 'log') {
+      const n = Number(arg(args, '-n')) || 15;
+      console.log(history.renderLog(history.read({ project }).slice(-n)));
+      return 0;
+    }
+    const days = Number(arg(args, '--days')) || 7;
+    const s = history.stats(history.read({ days, project }));
+    console.log(args.includes('--json') ? JSON.stringify(s, null, 2)
+      : history.renderStats(s, { days, scope: all ? 'all projects' : path.basename(project) }));
+    return 0;
+  }
+
+  // Internal: the background test run started by the hooks.
+  if (cmd === 'baseline') {
+    require('../lib/baseline').run(arg(args, '--session'), arg(args, '--dir'));
+    return 0;
   }
 
   if (cmd === 'install') {

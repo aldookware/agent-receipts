@@ -11,7 +11,7 @@ npm test
 python3 directory/test_package.py -v
 ```
 
-The second command builds and tests `dist/agent-receipts-0.2.0.zip`. For a build alone, run `python3 directory/build.py`. The source tree under `directory/` needs the shared libraries copied by this build. Use the generated ZIP for installation and review.
+The second command builds and tests `dist/agent-receipts-0.3.0.zip`. For a build alone, run `python3 directory/build.py`. The source tree under `directory/` needs the shared libraries copied by this build. Use the generated ZIP for installation and review.
 
 ## Try the package locally
 
@@ -21,7 +21,7 @@ Extract the ZIP into a temporary marketplace before opening a fresh Codex sessio
 trial="$(mktemp -d)"
 mkdir -p "$trial/catalog/.agents/plugins" "$trial/home"
 cp .agents/plugins/marketplace.json "$trial/catalog/.agents/plugins/"
-unzip -q dist/agent-receipts-0.2.0.zip -d "$trial/catalog/plugins/agent-receipts"
+unzip -q dist/agent-receipts-0.3.0.zip -d "$trial/catalog/plugins/agent-receipts"
 export CODEX_HOME="$trial/home"
 codex plugin marketplace add "$trial/catalog"
 codex plugin add agent-receipts@aldookware
@@ -51,6 +51,6 @@ Tests execute project code in the current environment. Only use a trusted projec
 
 Use the [Plugins dashboard](https://platform.openai.com/plugins) with a verified developer identity. Upload only the generated ZIP as a skills-only package. Confirm the developer name, listing, category, support link and icon. Review the automated checks, resolve any findings, then complete the required attestations and submit for review. Publication is a separate decision after approval.
 
-Suggested release notes for 0.2.0
+Suggested release notes for 0.3.0
 
 > The first on-demand edition compares a coding agent’s claim with a fresh test run and checks Git changes for skipped tests, missing assertions and weakened test commands. It requires Git, Node.js 18+ and a supported local test runner. It never installs automatic hooks.
