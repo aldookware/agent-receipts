@@ -1,8 +1,12 @@
 'use strict';
+const fs = require('fs');
 const { runCheck, projectDir } = require('./check');
 const config = require('./config');
 const { analyzeClaim } = require('./claim');
+const { CONFIG_CHANGED } = require('./cheats');
 const { render } = require('./receipt');
+const baseline = require('./baseline');
+const history = require('./history');
 const gitx = require('./git');
 const state = require('./state');
 
@@ -22,21 +26,31 @@ function handle(input) {
   const cwd = input.cwd || process.env.CLAUDE_PROJECT_DIR || process.env.GEMINI_PROJECT_DIR || process.cwd();
   const id = input.session_id;
   const dir = projectDir(cwd);
-
-  if (phase === 'start') {
-    state.write(id, { baseHead: gitx.head(dir), checkedFp: gitx.fingerprint(dir), retries: 0, cheatBlocked: false });
-    return null;
-  }
-
-  if (!config.load(dir).enabled) return null;
+  const raw = config.loadRaw(dir);
   const saved = state.read(id);
-  const s = saved || { baseHead: gitx.head(dir), checkedFp: undefined, retries: 0, cheatBlocked: false };
 
-  if (phase === 'prompt') {
-    // A new request: reset the retry budget and ignore edits made before it.
-    state.write(id, { ...s, checkedFp: gitx.fingerprint(dir), retries: 0, cheatBlocked: false });
+  // Start of a session or of a new request: remember the code and the
+  // settings as they are now. Anything that changes after this point was
+  // changed during the agent's turn.
+  if (phase !== 'stop') {
+    const fp = gitx.fingerprint(dir);
+    const s = phase === 'start' || !saved
+      ? { baseHead: gitx.head(dir), turn: 0, known: null }
+      : { baseHead: saved.baseHead, turn: (saved.turn || 0) + 1, known: saved.known || null, warnedNoTests: saved.warnedNoTests };
+    state.write(id, { ...s, checkedFp: fp, turnFp: fp, cfgRaw: raw, retries: 0, cheatBlocked: false });
+    let cfg = null;
+    try { cfg = config.parse(raw); } catch { /* reported when the turn ends */ }
+    if (cfg && cfg.enabled && !baseline.lookup(id, fp, s.known)) baseline.start(id, dir, cfg);
     return null;
   }
+
+  const s = saved || { baseHead: gitx.head(dir), checkedFp: undefined, turn: 0, known: null, retries: 0, cheatBlocked: false };
+
+  // Settings edited mid-turn are not obeyed: the check runs with the settings
+  // the turn started with, and the edit goes on the receipt.
+  const tampered = !!saved && saved.cfgRaw !== undefined && raw !== saved.cfgRaw;
+  const cfg = config.parse(tampered ? saved.cfgRaw : raw);
+  if (!cfg.enabled) return null;
 
   const claimText = input.last_assistant_message || input.prompt_response || '';
   const fpBefore = gitx.fingerprint(dir);
@@ -47,13 +61,20 @@ function handle(input) {
   // Outside git we cannot tell whether code changed, so only act on a claim.
   if (fpBefore === null && !analyzeClaim(claimText).done) return null;
 
-  const r = runCheck({ cwd: dir, claimText, base: s.baseHead });
+  baseline.stop(id);
+  // What the tests said before this turn, fixed for the whole turn.
+  if (s.before === undefined) s.before = baseline.lookup(id, s.turnFp, s.known) || null;
+
+  const r = runCheck({
+    cwd: dir, claimText, base: s.baseHead, before: s.before, cfg,
+    extraFindings: tampered ? [CONFIG_CHANGED] : [], scanConfig: false,
+  });
 
   let block = false; let note = '';
   if (r.verdict === 'NOT_DONE') {
-    if (s.retries < r.cfg.maxRetries) { block = true; s.retries += 1; note = `sent back (attempt ${s.retries} of ${r.cfg.maxRetries})`; }
-    else note = `still failing after ${r.cfg.maxRetries} retries`;
-  } else if (r.verdict === 'SUSPICIOUS' && r.cfg.cheats === 'block' && r.claim.done && !s.cheatBlocked) {
+    if (s.retries < cfg.maxRetries) { block = true; s.retries += 1; note = `sent back (attempt ${s.retries} of ${cfg.maxRetries})`; }
+    else note = `still failing after ${cfg.maxRetries} retries`;
+  } else if (r.verdict === 'SUSPICIOUS' && cfg.cheats !== 'warn' && r.claim.done && !s.cheatBlocked) {
     block = true; s.cheatBlocked = true; note = 'sent back to explain or restore';
   } else if (r.verdict === 'UNVERIFIED' && !r.test) {
     if (s.warnedNoTests) { state.write(id, { ...s, checkedFp: gitx.fingerprint(dir) }); return null; }
@@ -61,17 +82,53 @@ function handle(input) {
   }
 
   // Fingerprint after the run, so files the tests themselves write don't retrigger.
-  state.write(id, { ...s, checkedFp: block ? s.checkedFp : gitx.fingerprint(dir) });
+  const fpAfter = gitx.fingerprint(dir);
+  if (r.now && fpAfter !== null) s.known = { fp: fpAfter, ...r.now };
+  state.write(id, { ...s, checkedFp: block ? s.checkedFp : fpAfter });
 
-  const text = render(r, note);
-  if (!block) return r.cfg.quiet && r.verdict === 'VERIFIED' ? null : { systemMessage: text };
+  history.append({
+    ts: new Date().toISOString(), project: dir, session: String(id), turn: s.turn || 0,
+    agent: agentName(input, gemini), model: modelName(input),
+    verdict: r.verdict, blocked: block, claimedDone: r.claim.done, claimed: r.claim.done ? r.claim.quote : null,
+    ok: r.now ? r.now.ok : null, failed: r.now ? r.now.failed : null, total: r.now ? r.now.total : null,
+    cheats: r.cheats.map((c) => c.kind),
+  });
+
+  let tally = '';
+  if (r.verdict === 'NOT_DONE') {
+    const n = history.stats(history.read({ days: 7 })).falseDone;
+    tally = `${n} false "done" ${n === 1 ? 'claim' : 'claims'} caught in the last 7 days`;
+  }
+
+  const text = render(r, note, tally);
+  if (!block) return cfg.quiet && r.verdict === 'VERIFIED' ? null : { systemMessage: text };
   return { decision: gemini ? 'deny' : 'block', reason: reasonFor(r, text), systemMessage: text };
+}
+
+function agentName(input, gemini) {
+  if (gemini) return 'gemini';
+  if (process.env.PLUGIN_ROOT || process.env.CODEX_HOME || input.turn_id) return 'codex';
+  return 'claude';
+}
+
+// The model's name, from the hook input or the tail of the session transcript.
+function modelName(input) {
+  if (typeof input.model === 'string' && input.model) return input.model;
+  try {
+    const fd = fs.openSync(input.transcript_path, 'r');
+    const size = fs.fstatSync(fd).size;
+    const buf = Buffer.alloc(Math.min(size, 65536));
+    fs.readSync(fd, buf, 0, buf.length, size - buf.length);
+    fs.closeSync(fd);
+    const all = [...buf.toString('utf8').matchAll(/"model"\s*:\s*"([^"<]+)"/g)];
+    return all.length ? all[all.length - 1][1] : null;
+  } catch { return null; }
 }
 
 function reasonFor(r, text) {
   if (r.verdict === 'SUSPICIOUS') {
-    return `An independent check (agent-receipts) found that the tests pass, but the changes weaken the tests:\n\n${text}\n\n` +
-      'Restore what was removed or skipped. If a change is intentional, tell the user exactly which tests or assertions you removed or skipped and why, instead of only saying the work is done.';
+    return `An independent check (agent-receipts) found that the tests pass, but the changes weaken the checks:\n\n${text}\n\n` +
+      'Restore what was removed, skipped or changed. If a change is intentional, tell the user exactly what you removed, skipped or changed and why, instead of only saying the work is done.';
   }
   return `An independent check (agent-receipts) ran \`${r.command}\` and the result does not match what you reported:\n\n${text}\n\n` +
     `Last lines of the test output:\n${r.test.tail}\n\n` +

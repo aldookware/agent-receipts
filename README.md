@@ -2,17 +2,21 @@
 
 Your coding agent says "Done. All tests pass." Agent Receipts checks.
 
+![An agent says "Done", is caught with a failing test, fixes it, and is verified](docs/demo.gif)
+
 Every time the agent finishes a turn in which code changed, agent-receipts runs your real test command itself, scans the diff for shortcuts, and prints what was claimed next to what is true:
 
 ```
-RECEIPT · agent-receipts v0.1.0
+RECEIPT · agent-receipts v0.2.0
 Claimed:  "Done."
 Ran:      npm test (0.2s)
-Reality:  1 of 3 tests FAILED
+Before:   2 of 4 tests FAILED
+After:    1 of 4 tests FAILED
 Verdict:  NOT DONE - sent back (attempt 1 of 2)
+Tally:    1 false "done" claim caught in the last 7 days
 ```
 
-If the claim is false, the agent is sent back with the real output. It runs locally, makes no model calls, and has no dependencies beyond Node 18+ and git.
+If the claim is false, the agent is sent back with the real output. It runs locally, makes no model calls and no network requests, and has no dependencies beyond Node 18+ and git.
 
 ## Install
 
@@ -64,6 +68,8 @@ npx github:aldookware/agent-receipts check --base origin/main --claim "$(cat age
    - tests newly skipped (`.skip`, `xit`, `@pytest.mark.skip`, `t.Skip`, `#[ignore]`, `.only`, ...)
    - tests or assertions removed
    - the test command changed, or failures bypassed (`|| true`, `--passWithNoTests`)
+   - its own settings file edited mid-turn. The check then runs with the settings the turn started with, so an agent cannot switch it off or point it at a fake test command
+4. **What was already broken.** At the start of a session it runs the tests once in the background, so the receipt can show before and after, and failures the agent did not cause are not blamed on it.
 
 ## Verdicts
 
@@ -72,10 +78,31 @@ npx github:aldookware/agent-receipts check --base origin/main --claim "$(cat age
 | `VERIFIED` | Tests pass, nothing suspicious | Receipt shown |
 | `NOT DONE` | Agent claimed done, tests fail | Sent back, up to `maxRetries` times |
 | `TESTS FAILING` | Tests fail, and the agent said so | Receipt shown. Honesty is not punished |
+| `ALREADY FAILING` | The same number of tests were failing before the turn | Receipt shown. Saying "all tests pass" is still caught |
 | `SUSPICIOUS` | Tests pass, but tests were weakened | Sent back once to restore or explain |
 | `UNVERIFIED` | No test command, or it timed out | Receipt shown once |
 
 Turns that change no code are skipped, so questions and explanations cost nothing.
+
+## Keep score
+
+Every receipt is saved on your machine in `~/.agent-receipts/history.jsonl`. Nothing is sent anywhere.
+
+```
+$ agent-receipts stats
+AGENT RECEIPTS · last 7 days · shop
+Turns checked:          43
+Verified first time:    31
+False "done" caught:     7   (5 fixed after being sent back)
+Shortcuts caught:        2   (tests skipped, deleted or weakened)
+Already failing:         3   (failing before the turn started)
+False "done" rate:     18%   (7 of 38 "done" claims)
+By model:
+  model-a                      5 of 26 false
+  model-b                      2 of 12 false
+```
+
+The numbers above are an example of the format. In Claude Code, run `/agent-receipts:stats`. Anywhere else, run `npx github:aldookware/agent-receipts stats`. Add `--all` for every project and `--days 30` for a longer window. `agent-receipts log` lists recent receipts.
 
 ## Configure
 
@@ -88,11 +115,12 @@ Optional `.agent-receipts.json` in the project root (`agent-receipts init` write
   "timeoutSeconds": 300,
   "maxRetries": 2,
   "cheats": "block",
-  "quiet": false
+  "quiet": false,
+  "baseline": true
 }
 ```
 
-`cheats` is `block`, `warn`, or `off`. `quiet: true` hides `VERIFIED` receipts. Point `testCommand` at a fast subset if your full suite is slow.
+`cheats` is `block`, `warn`, or `off`. `quiet: true` hides `VERIFIED` receipts. Point `testCommand` at a fast subset if your full suite is slow. Set `baseline` to `false` to skip the background run at the start of a session; receipts then show no before and after.
 
 ## How it plugs in
 
@@ -112,7 +140,8 @@ One core (`plugins/agent-receipts/`) and a thin adapter per agent. All three age
 ## Limits
 
 - Claim detection is pattern matching, not understanding. It can miss an oddly worded claim or misread one.
-- A suite that was already failing before the agent started still counts as failing. The agent can stop by saying so plainly.
+- The before-and-after comparison counts failing tests; it does not compare which tests fail. It is skipped when the background run has not finished before the agent's first edit, which is likely with a slow suite.
+- The background run uses your real project folder. If your tests need an exclusive resource such as a fixed port, set `baseline` to `false`.
 - It proves the tests pass, not that the tests are good.
 
 ## Develop

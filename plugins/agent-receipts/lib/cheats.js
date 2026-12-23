@@ -16,7 +16,7 @@ const WEAKEN = /\|\|\s*true\b|--passWithNoTests|--no-verify|;\s*exit 0\b|continu
 
 // Looks at what changed since `base` for the shortcuts that make tests pass
 // without the work being done. Returns a list of plain-language findings.
-function scanCheats(cwd, base) {
+function scanCheats(cwd, base, { scanConfig = true } = {}) {
   const ref = base || head(cwd) || EMPTY_TREE;
   const findings = [];
   const names = git(cwd, ['diff', '--no-color', '-M', '--name-status', ref, '--']);
@@ -24,6 +24,11 @@ function scanCheats(cwd, base) {
 
   const deleted = names.split('\n').filter((l) => l.startsWith('D\t')).map((l) => l.slice(2)).filter(isTestFile);
   if (deleted.length) findings.push({ kind: 'deleted-tests', text: `${plural(deleted.length, 'test file')} deleted`, files: deleted });
+
+  // Editing the settings is the simplest way to switch this check off.
+  if (scanConfig && names.split('\n').some((l) => /(^|\/)\.agent-receipts\.json$/.test(l.split('\t').pop()))) {
+    findings.push(CONFIG_CHANGED);
+  }
 
   const diff = git(cwd, ['diff', '--no-color', '-M', '-U0', ref, '--']) || '';
   let file = null;
@@ -57,6 +62,8 @@ function scanCheats(cwd, base) {
   return findings;
 }
 
+const CONFIG_CHANGED = { kind: 'config-changed', text: 'check settings changed', files: ['.agent-receipts.json'] };
+
 const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-module.exports = { scanCheats, isTestFile };
+module.exports = { scanCheats, isTestFile, CONFIG_CHANGED };
