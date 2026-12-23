@@ -7,7 +7,7 @@ HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 PLUGIN = ROOT / 'plugins/agent-receipts'
 SKILL = 'skills/verify-receipt'
-LIBS = ('cheats', 'claim', 'evaluate', 'git', 'parse', 'receipt', 'runner', 'version')
+LIBS = ('cheats', 'claim', 'detect', 'evaluate', 'git', 'parse', 'receipt', 'runner', 'test-files', 'version')
 
 
 def build():

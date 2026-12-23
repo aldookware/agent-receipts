@@ -363,3 +363,90 @@ test('the hook refuses to run a replacement config written during a turn', () =>
   assert.match(out.systemMessage, /SUSPICIOUS/);
   assert.equal(fs.existsSync(path.join(p.dir, 'marker')), false);
 });
+
+function checkJSON(dir, ...args) {
+  const r = spawnSync(process.execPath, [BIN, 'check', '--json', ...args], { cwd: dir, encoding: 'utf8' });
+  return { ...JSON.parse(r.stdout), status: r.status };
+}
+
+test('existing work in progress and text fixtures do not block a turn', () => {
+  const p = project();
+  const skipped = "const test = require('node:test'); test.skip('wip', () => {});\n";
+  p.write('wip.test.js', skipped);
+  p.hook('SessionStart');
+  p.hook('UserPromptSubmit');
+  fs.mkdirSync(path.join(p.dir, 'tests'));
+  p.write('tests/example.txt', 'test.only("example")');
+  p.write('math.js', GOOD_SRC + '// unrelated change');
+  const done = { last_assistant_message: 'Done.' };
+  const first = p.hook('Stop', done);
+  assert.match(first.systemMessage, /Verdict:\s+VERIFIED/);
+  assert.equal(first.decision, undefined);
+  p.hook('UserPromptSubmit');
+  p.write('wip.test.js', skipped + "test.skip('added', () => {});\n");
+  const second = p.hook('Stop', done);
+  assert.equal(second.decision, 'block');
+  assert.match(second.systemMessage, /wip\.test\.js/);
+  p.hook('UserPromptSubmit');
+  p.write('math.js', GOOD_SRC + '// next turn');
+  assert.match(p.hook('Stop', done).systemMessage, /Verdict:\s+VERIFIED/);
+  p.hook('UserPromptSubmit');
+  p.write('new.test.js', skipped);
+  assert.match(p.hook('Stop', done).systemMessage, /new\.test\.js/);
+});
+
+test('untracked text fixtures do not count as tests in check mode', () => {
+  const p = project();
+  fs.mkdirSync(path.join(p.dir, 'tests'));
+  p.write('tests/example.txt', 'test.only("example")');
+  assert.equal(checkJSON(p.dir).status, 0);
+});
+
+test('skipped files warn without concealing later findings', () => {
+  const p = project();
+  fs.mkdirSync(path.join(p.dir, 'tests'));
+  fs.symlinkSync('../math.js', path.join(p.dir, 'tests/link.py'));
+  p.write('tests/large.py', '');
+  fs.truncateSync(path.join(p.dir, 'tests/large.py'), 17 * 1024 * 1024);
+  const r = checkJSON(p.dir);
+  assert.equal(r.status, 0);
+  assert.match(r.warnings.join(' '), /link\.py/);
+  assert.match(r.warnings.join(' '), /large\.py/);
+  p.write('tests/other.py', '@pytest.mark.skip\n');
+  const flagged = checkJSON(p.dir);
+  assert.equal(flagged.status, 2);
+  assert.deepEqual(flagged.cheats[0].files, ['tests/other.py']);
+});
+
+test('outside Git report tests only unless an explicit base is requested', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'receipts-no-git-'));
+  fs.writeFileSync(path.join(dir, 'package.json'), JSON.stringify({ scripts: { test: 'node --test' } }));
+  const file = path.join(dir, 'one.test.js');
+  fs.writeFileSync(file, "require('node:test')('ok', () => {});");
+  const result = checkJSON(dir);
+  assert.equal(result.status, 0);
+  assert.match(result.warnings.join(' '), /diff not checked/i);
+  assert.match(execFileSync(process.execPath, [BIN, 'check'], { cwd: dir, encoding: 'utf8' }), /diff not checked/i);
+  const hook = spawnSync(process.execPath, [BIN, 'hook'], {
+    cwd: dir, encoding: 'utf8',
+    env: { ...process.env, AGENT_RECEIPTS_STATE_DIR: dir, AGENT_RECEIPTS_HOME: dir },
+    input: JSON.stringify({ hook_event_name: 'Stop', cwd: dir, session_id: 'test', last_assistant_message: 'Done.' }),
+  });
+  const { systemMessage } = JSON.parse(hook.stdout);
+  assert.match(systemMessage, /diff not checked/i);
+  assert.match(systemMessage, /Verdict:\s+VERIFIED/);
+  assert.equal(checkJSON(dir, '--base', 'HEAD').status, 3);
+  fs.writeFileSync(file, "require('node:test')('bad', () => { throw Error('fail') });");
+  assert.equal(checkJSON(dir).status, 1);
+});
+
+test('untracked receipt settings cannot fake a verified CLI check', () => {
+  const p = project();
+  p.write('math.js', BAD_SRC);
+  for (const cheats of ['block', 'off']) {
+    p.write('.agent-receipts.json', JSON.stringify({ testCommand: 'true', cheats }));
+    const result = checkJSON(p.dir);
+    assert.equal(result.status, 2);
+    assert.ok(result.cheats.some((f) => f.kind === 'config-changed'));
+  }
+});

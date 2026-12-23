@@ -33,11 +33,12 @@ function handle(input) {
   // settings as they are now. Anything that changes after this point was
   // changed during the agent's turn.
   if (phase !== 'stop') {
-    const fp = gitx.fingerprint(dir);
+    const untrackedBefore = {};
+    const fp = gitx.fingerprint(dir, untrackedBefore);
     const s = phase === 'start' || !saved
       ? { baseHead: gitx.head(dir), turn: 0, known: null }
       : { baseHead: saved.baseHead, turn: (saved.turn || 0) + 1, known: saved.known || null, warnedNoTests: saved.warnedNoTests };
-    state.write(id, { ...s, checkedFp: fp, turnFp: fp, cfgRaw: raw, retries: 0, cheatBlocked: false });
+    state.write(id, { ...s, untrackedBefore, checkedFp: fp, turnFp: fp, cfgRaw: raw, retries: 0, cheatBlocked: false });
     let cfg = null;
     try { cfg = config.parse(raw); } catch { /* reported when the turn ends */ }
     if (cfg && cfg.enabled && !baseline.lookup(id, fp, s.known)) baseline.start(id, dir, cfg);
@@ -67,7 +68,7 @@ function handle(input) {
 
   const r = runCheck({
     cwd: dir, claimText, base: s.baseHead, before: s.before, cfg,
-    extraFindings: tampered ? [CONFIG_CHANGED] : [], scanConfig: false,
+    extraFindings: tampered ? [CONFIG_CHANGED] : [], scanConfig: false, untrackedBefore: s.untrackedBefore,
   });
 
   let block = false; let note = '';
@@ -101,7 +102,7 @@ function handle(input) {
   }
 
   const text = render(r, note, tally);
-  if (!block) return cfg.quiet && r.verdict === 'VERIFIED' ? null : { systemMessage: text };
+  if (!block) return cfg.quiet && r.verdict === 'VERIFIED' && !r.warnings.length ? null : { systemMessage: text };
   return { decision: gemini ? 'deny' : 'block', reason: reasonFor(r, text), systemMessage: text };
 }
 

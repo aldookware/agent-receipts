@@ -25,6 +25,7 @@ function reality(r) {
   else if (t.ok) lines.push(t.summary ? `${t.summary.passed} of ${t.summary.total} ${t.summary.unit} passed` : 'tests passed (exit code 0)');
   else lines.push(t.summary && t.summary.failed ? `${t.summary.failed} of ${t.summary.total} ${t.summary.unit} FAILED` : `tests FAILED (exit code ${t.exitCode})`);
   if (r.issue) lines.push(r.issue);
+  lines.push(...r.warnings);
   for (const c of r.cheats) lines.push(c.files.length ? `${c.text} (${c.files.slice(0, 3).join(', ')}${c.files.length > 3 ? ', ...' : ''})` : c.text);
   return lines;
 }
@@ -50,7 +51,7 @@ function toJSON(r) {
   return {
     verdict: r.verdict, claimed: r.claim.quote, admitted: r.claim.admitted, command: r.command,
     test: r.test && { ok: r.test.ok, error: r.test.error, exitCode: r.test.exitCode, timedOut: r.test.timedOut, seconds: r.test.seconds, summary: r.test.summary },
-    before: r.before, cheats: r.cheats, issue: r.issue,
+    before: r.before, cheats: r.cheats, issue: r.issue, warnings: r.warnings,
   };
 }
 

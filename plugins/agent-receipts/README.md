@@ -42,7 +42,9 @@ For Claude Code, use `claude plugin marketplace add aldookware/agent-receipts` f
 
 ## Requirements
 
-Node.js 18 or later, and git.
+Node.js 18 or later and Git. Outside a Git repository, the hook can verify a completion claim by running tests alone. The receipt warns that the diff was not checked.
+
+For untracked tests the hook scans new or changed source files since the prompt. The receipt warns about symlinks, unreadable files and files that exceed the shared 16 MiB scan budget.
 
 ## Configure
 

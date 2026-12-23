@@ -44,6 +44,8 @@ printf '%s' 'All tests pass.' | node "$trial/catalog/plugins/agent-receipts/skil
 | Missing base or unsupported runner | UNVERIFIED before execution |
 | Exit 0 without a recognized summary | UNVERIFIED |
 | Project overrides in .agent-receipts.json | Ignored by the skill |
+| Untracked test source is a symlink, unreadable or over the shared 16 MiB budget | Warning in the receipt, remaining files still checked |
+| Only python3 is on PATH | The pytest runner uses python3 -m pytest -q |
 
 Tests execute project code in the current environment. Only use a trusted project. The helper returns structured results and a short claim excerpt. It omits raw test logs and does not install hooks, send analytics or run a server. An unfamiliar runner format may prevent verification. Diff scanning is heuristic and includes the whole working tree, so findings may predate a request.
 

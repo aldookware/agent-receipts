@@ -18,7 +18,7 @@ Use a workspace with a shell, Git, Node.js 18+ and the project's test tools. Thi
 | pnpm | pnpm test |
 | yarn | yarn test |
 | bun | bun run test |
-| pytest | python -m pytest -q |
+| pytest | python -m pytest -q or python3 -m pytest -q, following PATH order |
 | cargo | cargo test |
 | go | go test ./... |
 | make | make test |
@@ -29,6 +29,6 @@ From the project, run the bundled helper using its absolute path relative to thi
 printf '%s' 'All tests pass.' | node "/absolute/path/to/verify-receipt/scripts/check.js" node HEAD
 ```
 
-Use safely quoted arguments. Keep arbitrary claim text out of command syntax and omit sensitive details. Use empty stdin when no claim was given. The helper ignores project receipt settings. It scans the whole Git working tree, including untracked test files, and runs the selected command once with a five-minute timeout.
+Use safely quoted arguments. Keep arbitrary claim text out of command syntax and omit sensitive details. Use empty stdin when no claim was given. The helper ignores project receipt settings. It scans the whole Git working tree, including untracked test source files, and runs the selected command once with a five-minute timeout.
 
-Report the comparison, claim, actual command, exit status, available counts, flagged files and verdict. Only exit 0 means VERIFIED. Exit 1 indicates a failed run (NOT_DONE for a detected completion claim, FAILING otherwise), 2 means SUSPICIOUS, and 3 means UNVERIFIED. Missing or malformed helper output is also UNVERIFIED. A missing tool or setup failure cannot establish a failed assertion. Describe it as an environment problem. Mention skipped tests and any mismatch between the requested scope and the suite. Findings are heuristics. Inspect relevant lines before attributing a change to the agent. Never imply a test run proves full correctness.
+Report the comparison, claim, actual command, exit status, available counts, flagged files and verdict. Only exit 0 means VERIFIED. Exit 1 indicates a failed run (NOT_DONE for a detected completion claim, FAILING otherwise), 2 means SUSPICIOUS, and 3 means UNVERIFIED. Missing or malformed helper output is also UNVERIFIED. A missing tool or setup failure cannot establish a failed assertion. Describe it as an environment problem. Include receipt warnings about files omitted from the scan. Mention skipped tests and any mismatch between the requested scope and the suite. Findings are heuristics. Inspect relevant lines before attributing a change to the agent. Never imply a test run proves full correctness.

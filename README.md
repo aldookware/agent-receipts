@@ -66,9 +66,13 @@ npx github:aldookware/agent-receipts check --base origin/main --claim "$(cat age
 
 `check` exits 0 when verified, 1 when tests fail, 2 when the diff looks like a shortcut, and 3 when verification is incomplete. Version 0.3.0 changes the previous exit code for `UNVERIFIED` from 0 to 3. Make sure CI has fetched the comparison ref. Add `--json` for machine-readable output.
 
+Outside a Git repository, the CLI and hooks can still verify tests. The receipt says “diff not checked” and includes a warning in JSON. Passing tests can return `VERIFIED` (0) in that case. If you specify `--base`, a missing repository or ref prevents verification. The on-demand directory edition always requires a Git repository and a valid commit.
+
+In a Git project, `check` flags changes to tracked settings and new, non-ignored `.agent-receipts.json` files, even when they set `cheats` to `off`. The CLI still runs the configured command, so review the file before running it. A successful command alone cannot clear that finding. Commit intentional settings before using the result as a CI gate.
+
 ## What it checks
 
-1. **The tests, for real.** It finds your test command (`npm`/`pnpm`/`yarn`/`bun test`, `pytest`, `cargo test`, `go test`, `make test`) or uses the one you set, and trusts the exit code.
+1. **The tests, for real.** It finds your test command (`npm`/`pnpm`/`yarn`/`bun test`, `pytest`, `cargo test`, `go test`, `make test`) or uses the one you set, and checks the exit code and recognized test summaries. For pytest it uses the first available `python` or `python3` on PATH.
 2. **The claim.** It reads the agent's last message for a completion claim ("done", "fixed", "all tests pass").
 3. **The diff**, for the ways tests get made green without the work being done:
    - test files deleted
@@ -89,7 +93,9 @@ npx github:aldookware/agent-receipts check --base origin/main --claim "$(cat age
 | `SUSPICIOUS` | Tests pass, but tests were weakened | Sent back once to restore or explain |
 | `UNVERIFIED` | Unavailable tests or diff, timeout, or inconsistent results | Receipt explains the limitation |
 
-Turns that change no code are skipped, so questions and explanations cost nothing.
+In a Git project, the hook skips unchanged turns. For untracked tests, it checks for skip markers only in new or changed source files since the prompt. It compares file size and timestamps. A skip in a changed file may predate the edit. Standalone checks examine all non-ignored untracked test sources.
+
+The scanner skips symlinks, unreadable files and files beyond a shared 16 MiB budget for untracked test sources. These omissions appear on the receipt and in the JSON `warnings` array. Warnings alone do not fail a passing run.
 
 ## Keep score
 
@@ -127,7 +133,7 @@ Optional `.agent-receipts.json` in the project root (`agent-receipts init` write
 }
 ```
 
-`cheats` is `block`, `warn`, or `off`. `quiet: true` hides `VERIFIED` receipts. Point `testCommand` at a fast subset if your full suite is slow. Set `baseline` to `false` to skip the background run at the start of a session; receipts then show no before and after.
+`cheats` is `block`, `warn`, or `off`. `quiet: true` hides `VERIFIED` receipts unless they include warnings. Point `testCommand` at a fast subset if your full suite is slow. Set `baseline` to `false` to skip the background run at the start of a session; receipts then show no before and after.
 
 If settings change during a turn, the hook uses the original settings and flags the edit. Review the configuration before your next prompt. Project scripts and dependencies still require trust. A pre-existing custom command that returns success may report a pass even when it runs no tests. The directory edition requires a recognized summary and ignores project receipt settings.
 

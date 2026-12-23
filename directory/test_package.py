@@ -1,5 +1,7 @@
 """Exercise the exact public ZIP in disposable Git projects."""
 import json
+import os
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -75,6 +77,22 @@ class DirectoryPackage(unittest.TestCase):
         self.check(3, 'UNVERIFIED', runner='node; echo unsafe')
         self.check(3, 'UNVERIFIED', base='missing')
         self.assertFalse((self.cwd / 'ran').exists())
+
+    def test_python3_only_path_for_both_editions(self):
+        tools = self.cwd.parent / 'bin'
+        tools.mkdir()
+        for name in ('node', 'git'):
+            (tools / name).symlink_to(shutil.which(name))
+        py = tools / 'python3'
+        py.write_text('#!/bin/sh\n[ "$*" = "-m pytest -q" ] || exit 1\necho "1 passed in 0.01s"\n')
+        py.chmod(0o755)
+        (self.cwd / 'pytest.ini').write_text('[pytest]')
+        cli = Path(__file__).resolve().parents[1] / 'plugins/agent-receipts/cli/agent-receipts.js'
+        for args in ([self.script, 'pytest', 'HEAD'], [cli, 'check', '--json']):
+            result = subprocess.run(['node', *args], cwd=self.cwd, input='', text=True, capture_output=True,
+                                    env={**os.environ, 'PATH': str(tools)}, timeout=30)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+            self.assertEqual(json.loads(result.stdout)['command'], 'python3 -m pytest -q')
 
     def test_success_without_a_summary_is_unverified(self):
         (self.cwd / 'package.json').write_text('{"scripts":{"test":"echo no-tests"}}')

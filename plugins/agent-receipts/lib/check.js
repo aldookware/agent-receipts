@@ -37,12 +37,12 @@ function untouched(now, before) {
 //   cfg            settings to use instead of the file on disk
 //   extraFindings  shortcuts the caller noticed itself
 //   scanConfig     false when the caller tracks settings edits itself
-function runCheck({ cwd, claimText, base, before = null, cfg = null, extraFindings = [], scanConfig = true }) {
+function runCheck({ cwd, claimText, base, before = null, cfg = null, extraFindings = [], scanConfig = true, untrackedBefore }) {
   const dir = projectDir(cwd);
   cfg = cfg || config.load(dir);
   const claim = analyzeClaim(claimText);
   const command = cfg.testCommand || detectTestCommand(dir);
-  const result = evaluate({ dir, cfg, claim, command, base, extraFindings, scanConfig });
+  const result = evaluate({ dir, cfg, claim, command, base, extraFindings, scanConfig, untrackedBefore });
   const now = outcome(result.test);
   // A pre-existing failure excuses "done" but never a claim that tests pass.
   if (now && !now.ok && before && !before.ok && untouched(now, before) && !claim.testsPass) {

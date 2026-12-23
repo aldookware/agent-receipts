@@ -59,3 +59,8 @@ test('the plugin directory is self-contained', () => {
     assert.ok(!/require\('\.\.\/\.\.\//.test(src), `${f} reaches outside the plugin directory`);
   }
 });
+
+test('parse: Mocha ignores counts in test titles', () => {
+  const summary = parseSummary('  ✔ retries when 2 failing requests come back\n  ✔ 3 pending jobs\n  2 passing (9ms)');
+  assert.deepEqual([summary.passed, summary.failed, summary.skipped], [2, 0, 0]);
+});
